@@ -1,2 +1,67 @@
-
 @import "tailwindcss";
+
+/*
+ * CMS design tokens.
+ * Colours are taken from the SRS mock-ups (Figures 3.8 to 3.10): a dark blue
+ * header, light grey-blue form borders, and status colours for request badges.
+ * Tailwind v4 turns every --color-* variable below into utilities such as
+ * bg-brand, text-brand, border-line, bg-status-assigned.
+ */
+@theme {
+  --color-brand: #2f5597;
+  --color-brand-dark: #264a85;
+  --color-brand-light: #e8eef8;
+  --color-line: #9aa5bd;
+  --color-surface: #f2f4f9;
+  --color-ink: #1f2430;
+  --color-muted: #5b6475;
+
+  --color-status-submitted: #5f6b8a;
+  --color-status-assigned: #c77d1a;
+  --color-status-progress: #2f5597;
+  --color-status-completed: #2b7a33;
+}
+
+@layer base {
+  body {
+    @apply bg-white text-ink antialiased;
+  }
+
+  /* Visible keyboard focus everywhere (SRS NFR-12.11: keyboard-only use). */
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-brand;
+  }
+}
+
+/*
+ * Shared component classes. Keep forms and pages consistent by reusing these
+ * instead of repeating long utility strings.
+ */
+@layer components {
+  .btn-primary,
+  .btn-secondary {
+    @apply inline-flex items-center justify-center rounded-md px-4 py-2 text-sm font-semibold
+           transition-colors disabled:cursor-not-allowed disabled:opacity-60;
+  }
+  .btn-primary {
+    @apply bg-brand text-white hover:bg-brand-dark;
+  }
+  .btn-secondary {
+    @apply border-2 border-brand bg-white text-brand hover:bg-brand-light;
+  }
+
+  .card {
+    @apply rounded-md border border-line bg-surface p-5 sm:p-6;
+  }
+
+  .form-label {
+    @apply mb-1 block text-sm font-medium text-ink;
+  }
+  .form-input {
+    @apply w-full rounded-md border border-line bg-white px-3 py-2 text-sm text-ink
+           placeholder:text-muted focus:border-brand;
+  }
+  .form-error {
+    @apply mt-1 text-sm text-red-700;
+  }
+}
