@@ -1,31 +1,81 @@
-import { Navigate, Route, Routes } from 'react-router-dom'
-import Layout from './components/Layout.jsx'
-import Home from './pages/Home.jsx'
-import Login from './pages/Login.jsx'
-import RequestPage from './pages/RequestPage.jsx'
-import MyRequests from './pages/MyRequests.jsx'
-import NotFound from './pages/NotFound.jsx'
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { Toaster } from 'react-hot-toast';
+import { GuestRoute } from './components/GuestRoute';
+import { ProtectedRoute } from './components/ProtectedRoute';
+import { AuthProvider } from './context/AuthContext';
+import { Dashboard } from './pages/Dashboard';
+import { Login } from './pages/Login';
+import { Register } from './pages/Register';
+import Layout from './components/Layout.jsx';
+import Home from './pages/Home.jsx';
+import RequestPage from './pages/RequestPage.jsx';
+import MyRequests from './pages/MyRequests.jsx';
+import NotFound from './pages/NotFound.jsx';
 
-/*
- * Route paths follow the URLs shown in the SRS mock-ups:
- *   /log-in       (Figure 3.8)
- *   /new-request  (Figure 3.9)
- *   /my-requests  (Figure 3.10)
- *
- * No route is protected yet. A protected-route wrapper belongs to T-11
- * (token storage and protected route), not to this skeleton.
- */
 export default function App() {
   return (
-    <Routes>
-      <Route element={<Layout />}>
-        <Route index element={<Home />} />
-        <Route path="log-in" element={<Login />} />
-        <Route path="new-request" element={<RequestPage />} />
-        <Route path="my-requests" element={<MyRequests />} />
-        <Route path="login" element={<Navigate to="/log-in" replace />} />
-        <Route path="*" element={<NotFound />} />
-      </Route>
-    </Routes>
-  )
+    <BrowserRouter>
+      <AuthProvider>
+        <Toaster
+          position="top-right"
+          toastOptions={{
+            duration: 4000,
+            className: 'text-sm font-medium',
+          }}
+        />
+
+        <Routes>
+          <Route element={<Layout />}>
+            <Route index element={<Home />} />
+            <Route path="new-request" element={<RequestPage />} />
+            <Route path="my-requests" element={<MyRequests />} />
+            <Route path="log-in" element={<Navigate to="/login" replace />} />
+            <Route path="*" element={<NotFound />} />
+          </Route>
+
+          <Route
+            path="/login"
+            element={
+              <GuestRoute>
+                <Login />
+              </GuestRoute>
+            }
+          />
+          <Route
+            path="/register"
+            element={
+              <GuestRoute>
+                <Register />
+              </GuestRoute>
+            }
+          />
+
+          <Route
+            path="/dashboard"
+            element={
+              <ProtectedRoute allowedRoles={['student', 'staff']}>
+                <Dashboard />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/technician"
+            element={
+              <ProtectedRoute allowedRoles={['technician']}>
+                <Dashboard />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin"
+            element={
+              <ProtectedRoute allowedRoles={['admin']}>
+                <Dashboard />
+              </ProtectedRoute>
+            }
+          />
+        </Routes>
+      </AuthProvider>
+    </BrowserRouter>
+  );
 }
