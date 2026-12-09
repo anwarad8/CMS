@@ -1,30 +1,112 @@
-import PageHeader from '../components/PageHeader.jsx'
-import ComingSoon from '../components/ComingSoon.jsx'
+import { useEffect, useState } from 'react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useNavigate } from 'react-router-dom';
+import toast from 'react-hot-toast';
+import { applyServerFormErrors } from '../api/errorUtils';
+import { AuthLayout } from '../components/AuthLayout';
+import { Button } from '../components/ui/Button';
+import { FormError } from '../components/ui/FormError';
+import { Input } from '../components/ui/Input';
+import { PasswordInput } from '../components/ui/PasswordInput';
+import { useAuth } from '../context/AuthContext';
+import { getDefaultRouteForRole } from '../utils/roleRoutes';
+import { loginSchema } from '../validation/authSchemas';
 
-/*
- * SRS Figure 3.8 shows Log in and Register side by side on one screen.
- * T-05 (Dani) builds the real forms and validation; T-11 connects them to the API.
- * This file only reserves the route and the two-card layout.
- */
-export default function Login() {
+const LOGIN_FIELDS = ['email', 'password'];
+
+export function Login() {
+  const { login } = useAuth();
+  const navigate = useNavigate();
+  const [serverError, setServerError] = useState('');
+
+  useEffect(() => {
+    document.title = 'Log In | Campus Maintenance System';
+  }, []);
+
+  const {
+    register,
+    handleSubmit,
+    setError,
+    setFocus,
+    formState: { errors, isSubmitting },
+  } = useForm({
+    resolver: zodResolver(loginSchema),
+    mode: 'onTouched',
+    defaultValues: {
+      email: '',
+      password: '',
+    },
+  });
+
+  async function onSubmit(values) {
+    setServerError('');
+
+    try {
+      const { user } = await login(values);
+      toast.success(`Welcome back, ${user.name}!`);
+      navigate(getDefaultRouteForRole(user.role), { replace: true });
+    } catch (err) {
+      const generalMessage = applyServerFormErrors(
+        err,
+        setError,
+        LOGIN_FIELDS,
+        setFocus
+      );
+      setServerError(generalMessage);
+    }
+  }
+
   return (
-    <>
-      <PageHeader title="Log in" />
-      <div className="grid gap-6 md:grid-cols-2">
-        <section className="card" aria-labelledby="login-heading">
-          <h2 id="login-heading" className="mb-4 text-lg font-bold">
-            Log in
-          </h2>
-          <ComingSoon task="T-05">Email and password form goes here.</ComingSoon>
-        </section>
+    <AuthLayout
+      title="Sign in to your account"
+      subtitle="Enter your campus email and password to access the maintenance portal."
+      footerText="Don't have an account?"
+      footerLinkText="Register"
+      footerLinkTo="/register"
+    >
+      <form
+        method="post"
+        onSubmit={handleSubmit(onSubmit)}
+        noValidate
+        aria-labelledby="auth-heading"
+        className="space-y-5"
+      >
+        <FormError message={serverError} />
 
-        <section className="card" aria-labelledby="register-heading">
-          <h2 id="register-heading" className="mb-4 text-lg font-bold">
-            New here? Register (Student / Staff)
-          </h2>
-          <ComingSoon task="T-05">Registration form goes here.</ComingSoon>
-        </section>
-      </div>
-    </>
-  )
+        <Input
+          label="Campus email"
+          type="email"
+          autoComplete="email"
+          spellCheck={false}
+          autoCapitalize="none"
+          enterKeyHint="next"
+          placeholder="you@campus.edu"
+          required
+          error={errors.email?.message}
+          {...register('email')}
+        />
+
+        <PasswordInput
+          label="Password"
+          autoComplete="current-password"
+          enterKeyHint="done"
+          placeholder="Enter your password"
+          required
+          error={errors.password?.message}
+          {...register('password')}
+        />
+
+        <Button
+          type="submit"
+          variant="primary"
+          fullWidth
+          loading={isSubmitting}
+          loadingText="Signing in..."
+        >
+          Sign in
+        </Button>
+      </form>
+    </AuthLayout>
+  );
 }
