@@ -181,6 +181,7 @@ npm test
 |---|---|
 | [Software Requirement Specification](docs/SRS.md) | Functional and nonfunctional requirements, system models, ethical considerations |
 | [Sprint 1 Plan](docs/SPRINT-1-PLAN.md) | Task assignment, schedule, API contract, Git workflow, and checklists for Sprint 1 |
+| [Sprint 1 Requirements Sheet](docs/REQUIREMENTS-SHEET.md) | Field rules, login scenarios, categories, and campus locations for Sprint 1 (T-01) |
 
 ## Development Workflow
 
