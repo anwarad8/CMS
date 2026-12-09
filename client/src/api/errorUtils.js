@@ -103,14 +103,16 @@ export function getFieldErrors(err) {
  * @param {Function} setError
  * @param {string[]} knownFields
  * @param {Function} [setFocus]
+ * @param {Record<string, string>} [fieldAliases]
  * @returns {string}
  */
-export function applyServerFormErrors(err, setError, knownFields, setFocus) {
+export function applyServerFormErrors(err, setError, knownFields, setFocus, fieldAliases = {}) {
   const fieldErrors = getFieldErrors(err);
   let mappedCount = 0;
   let firstMappedField = null;
 
-  for (const [field, message] of Object.entries(fieldErrors)) {
+  for (const [serverField, message] of Object.entries(fieldErrors)) {
+    const field = fieldAliases[serverField] ?? serverField;
     if (knownFields.includes(field)) {
       setError(field, { type: 'server', message });
       if (!firstMappedField) firstMappedField = field;

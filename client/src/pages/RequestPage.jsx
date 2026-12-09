@@ -4,47 +4,38 @@ import PageHeader from '../components/PageHeader.jsx'
 import { EmergencyNotice } from '../components/request/EmergencyNotice'
 import { RequestForm } from '../components/request/RequestForm'
 import { RequestSummary } from '../components/request/RequestSummary'
+import { createRequest } from '../api/requestsApi'
 import { useAuth } from '../context/AuthContext'
 import { getDefaultRouteForRole } from '../utils/roleRoutes'
 
 /*
  * New Request screen (SRS Figure 3.9).
  *
- * T-06 (this task): the form UI and client-side validation only.
- * A valid form shows a local preview; nothing is sent to the backend.
- * T-12 replaces `handleValidSubmit` with the real API call (api/axios.js),
- * and replaces the preview with the confirmation that shows the request ID.
+ * T-12 submits validated form data to the API and shows the server-generated
+ * request ID. The API client attaches the stored Bearer token.
  */
 export default function RequestPage() {
   const navigate = useNavigate()
   const { user } = useAuth()
-  const [submittedValues, setSubmittedValues] = useState(null)
+  const [submittedRequest, setSubmittedRequest] = useState(null)
   const [formVersion, setFormVersion] = useState(0)
-  const [startValues, setStartValues] = useState(undefined)
 
   useEffect(() => {
     document.title = 'New Request | Campus Maintenance System'
   }, [])
 
-  function handleValidSubmit(values) {
-    // Placeholder only: no API call here (T-12).
-    setSubmittedValues(values)
+  async function handleValidSubmit(values) {
+    const request = await createRequest(values)
+    setSubmittedRequest({ values, requestId: request.requestId })
   }
 
   function handleCancel() {
     navigate(getDefaultRouteForRole(user?.role))
   }
 
-  function handleEdit() {
-    setStartValues({ ...submittedValues, photo: undefined })
-    setFormVersion((version) => version + 1)
-    setSubmittedValues(null)
-  }
-
   function handleNewRequest() {
-    setStartValues(undefined)
     setFormVersion((version) => version + 1)
-    setSubmittedValues(null)
+    setSubmittedRequest(null)
   }
 
   return (
@@ -52,16 +43,15 @@ export default function RequestPage() {
       <PageHeader title="New Request" />
       <EmergencyNotice />
 
-      {submittedValues ? (
+      {submittedRequest ? (
         <RequestSummary
-          values={submittedValues}
-          onEdit={handleEdit}
+          values={submittedRequest.values}
+          requestId={submittedRequest.requestId}
           onNewRequest={handleNewRequest}
         />
       ) : (
         <RequestForm
           key={formVersion}
-          initialValues={startValues}
           onValidSubmit={handleValidSubmit}
           onCancel={handleCancel}
         />

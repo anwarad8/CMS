@@ -1,12 +1,12 @@
 import { Button } from '../ui/Button';
-import { REQUEST_FIELD_LABELS, REQUEST_FIELD_ORDER } from '../../validation/requestSchemas';
+import { REQUEST_FIELD_LABELS } from '../../validation/requestSchemas';
 
 /**
- * Local placeholder result shown after the form passes validation.
- * Nothing is sent to the server. T-12 replaces this with the real
- * confirmation that shows the generated request ID.
+ * Confirmation shown after the server creates a request.
  */
-export function RequestSummary({ values, onEdit, onNewRequest }) {
+export function RequestSummary({ values, requestId, onNewRequest }) {
+  const summaryFields = ['title', 'description', 'category', 'building', 'floor', 'room'];
+
   return (
     <section
       aria-labelledby="request-summary-heading"
@@ -17,15 +17,14 @@ export function RequestSummary({ values, onEdit, onNewRequest }) {
         className="rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-950"
       >
         <h2 id="request-summary-heading" className="font-semibold">
-          Your request details are complete.
+          Your request was submitted.
         </h2>
-        <p>This is a preview only. Your request has not been sent yet.</p>
+        <p>Save this request ID so you can refer to your submission.</p>
+        <p className="mt-2 text-lg font-bold">{requestId}</p>
       </div>
 
       <dl className="mt-6 grid gap-4 sm:grid-cols-2">
-        {REQUEST_FIELD_ORDER.filter((field) =>
-          field === 'photo' ? values.photo?.length > 0 : Boolean(values[field])
-        ).map((field) => (
+        {summaryFields.filter((field) => Boolean(values[field])).map((field) => (
           <div
             key={field}
             className={field === 'description' ? 'sm:col-span-2' : undefined}
@@ -40,10 +39,13 @@ export function RequestSummary({ values, onEdit, onNewRequest }) {
         ))}
       </dl>
 
-      <div className="mt-8 flex flex-col-reverse gap-3 sm:flex-row">
-        <Button variant="secondary" onClick={onEdit}>
-          Back to form
-        </Button>
+      {values.photo?.length > 0 && (
+        <p className="mt-4 text-sm text-slate-600">
+          The selected photo ({values.photo[0]?.name}) was not uploaded.
+        </p>
+      )}
+
+      <div className="mt-8 flex justify-end">
         <Button variant="primary" onClick={onNewRequest}>
           Start a new request
         </Button>
