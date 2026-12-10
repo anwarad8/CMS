@@ -38,7 +38,7 @@ export default function Navbar({ user = null, onLogout }) {
 
         <button
           type="button"
-          className="rounded p-2 hover:bg-white/15 md:hidden"
+          className="rounded p-2 hover:bg-white/15 lg:hidden"
           aria-expanded={menuOpen}
           aria-controls="primary-menu"
           onClick={() => setMenuOpen((open) => !open)}
@@ -67,7 +67,7 @@ export default function Navbar({ user = null, onLogout }) {
           className={[
             menuOpen ? 'flex' : 'hidden',
             'absolute left-0 right-0 top-[3.5rem] z-40 flex-col gap-1 bg-brand px-4 pb-4 pt-2 shadow-md',
-            'md:static md:flex md:flex-row md:items-center md:gap-2 md:bg-transparent md:p-0 md:shadow-none',
+            'lg:static lg:flex lg:flex-row lg:items-center lg:gap-2 lg:bg-transparent lg:p-0 lg:shadow-none',
           ].join(' ')}
         >
           {NAV_LINKS.map((item) => (
@@ -77,7 +77,7 @@ export default function Navbar({ user = null, onLogout }) {
           ))}
 
           {user ? (
-            <div className="flex flex-col gap-1 md:ml-4 md:flex-row md:items-center md:gap-3">
+            <div className="flex flex-col gap-1 lg:ml-4 lg:flex-row lg:items-center lg:gap-3">
               <button
                 type="button"
                 className="rounded px-3 py-2 text-left text-sm font-medium hover:bg-white/15"
@@ -88,7 +88,7 @@ export default function Navbar({ user = null, onLogout }) {
               >
                 Log out
               </button>
-              <span className="px-3 text-sm md:px-0">
+              <span className="px-3 text-sm lg:px-0">
                 {user.fullName} ({user.role})
               </span>
             </div>

@@ -1,17 +1,21 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
+import Layout from './components/Layout.jsx';
 import { GuestRoute } from './components/GuestRoute';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { AuthProvider } from './context/AuthContext';
 import { Dashboard } from './pages/Dashboard';
 import { Login } from './pages/Login';
-import { Register } from './pages/Register';
-import Layout from './components/Layout.jsx';
-import Home from './pages/Home.jsx';
-import RequestPage from './pages/RequestPage.jsx';
 import MyRequests from './pages/MyRequests.jsx';
-import NotFound from './pages/NotFound.jsx';
+import { Register } from './pages/Register';
+import RequestPage from './pages/RequestPage.jsx';
 
+/*
+ * Merged routes: Dani's auth routes (PR #1) plus the T-04 page frame.
+ * BrowserRouter lives here only (main.jsx renders <App /> directly).
+ * Pages that use the T-04 Layout (navbar) are student/staff only, as in the
+ * SRS mock-ups (Figures 3.9 and 3.10).
+ */
 export default function App() {
   return (
     <BrowserRouter>
@@ -41,6 +45,8 @@ export default function App() {
               </GuestRoute>
             }
           />
+          {/* T-04 navbar and SRS Figure 3.8 use /log-in; keep it working. */}
+          <Route path="/log-in" element={<Navigate to="/login" replace />} />
           <Route
             path="/register"
             element={
@@ -74,6 +80,19 @@ export default function App() {
               </ProtectedRoute>
             }
           />
+
+          <Route
+            element={
+              <ProtectedRoute allowedRoles={['student', 'staff']}>
+                <Layout />
+              </ProtectedRoute>
+            }
+          >
+            <Route path="/new-request" element={<RequestPage />} />
+            <Route path="/my-requests" element={<MyRequests />} />
+          </Route>
+
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </AuthProvider>
     </BrowserRouter>
