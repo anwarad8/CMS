@@ -6,6 +6,7 @@ import { FormError } from '../ui/FormError';
 import { Input } from '../ui/Input';
 import { Select } from '../ui/Select';
 import { Textarea } from '../ui/Textarea';
+import { applyServerFormErrors } from '../../api/errorUtils';
 import {
   CAMPUS_AREAS,
   CATEGORIES,
@@ -29,11 +30,15 @@ function joinFieldNames(fields) {
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
+const REQUEST_SERVER_FIELD_ALIASES = {
+  'location.building': 'building',
+  'location.floor': 'floor',
+  'location.room': 'room',
+};
+
 /**
  * New request form (SRS Figure 3.9, FR7, FR8, FR10, NFR-2.5).
- * It only validates. What happens to valid data is decided by the parent
- * through `onValidSubmit(values)`, so T-12 can connect the API without
- * touching this file's layout or validation.
+ * Valid data is submitted by the parent through `onValidSubmit(values)`.
  */
 export function RequestForm({
   initialValues = EMPTY_REQUEST_VALUES,
@@ -46,6 +51,7 @@ export function RequestForm({
     register,
     control,
     handleSubmit,
+    setError,
     setFocus,
     setValue,
     trigger,
@@ -79,7 +85,20 @@ export function RequestForm({
 
   async function onValid(values) {
     setSummaryMessage('');
-    await onValidSubmit(values);
+    try {
+      await onValidSubmit(values);
+    } catch (error) {
+      const message = applyServerFormErrors(
+        error,
+        setError,
+        REQUEST_FIELD_ORDER,
+        setFocus,
+        REQUEST_SERVER_FIELD_ALIASES
+      );
+      setSummaryMessage(
+        message || 'The server rejected some fields. Please review the highlighted fields.'
+      );
+    }
   }
 
   function onInvalid(fieldErrors) {
@@ -129,7 +148,7 @@ export function RequestForm({
             label="Photo"
             type="file"
             accept="image/jpeg,image/png"
-            helperText="Optional. JPEG or PNG, up to 5 MB. Re-select it after returning to edit the form."
+            helperText="Optional preview only. Photo upload is deferred; the selected file will not be sent."
             error={errors.photo?.message}
             {...register('photo')}
           />
@@ -201,7 +220,7 @@ export function RequestForm({
               type="submit"
               variant="primary"
               loading={isSubmitting}
-              loadingText="Checking..."
+              loadingText="Submitting..."
               className="lg:flex-1"
             >
               Submit request
