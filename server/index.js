@@ -2,6 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import connectDB from './config/db.js';
+import authRoutes from './routes/authRoutes.js';
 
 dotenv.config();
 
@@ -14,6 +15,16 @@ const PORT = process.env.PORT || 5000;
 
 app.get('/', (req, res) => {
     res.send('CMS API is running');
+});
+
+app.use('/api/auth', authRoutes);
+
+app.use((error, req, res, next) => {
+    console.error(error);
+    res.status(500).json({
+        success: false,
+        message: 'Internal server error'
+    });
 });
 
 const startServer = async () => {

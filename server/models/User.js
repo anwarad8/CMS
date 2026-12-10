@@ -10,7 +10,7 @@ const userSchema = new mongoose.Schema(
 
         universityId: {
             type: String,
-            required: true,
+            required: false,
             trim: true
         },
 
@@ -35,8 +35,8 @@ const userSchema = new mongoose.Schema(
 
         role: {
             type: String,
-            enum: ['requester', 'maintenance', 'admin'],
-            default: 'requester'
+            enum: ['student', 'staff', 'technician', 'admin'],
+            default: 'student'
         }
     },
     {
