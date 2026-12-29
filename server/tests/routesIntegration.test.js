@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import express from 'express';
+import multer from 'multer';
 import { createApp } from '../app.js';
 import { CATEGORIES, BUILDINGS } from '../constants.js';
 import { createProtectMiddleware } from '../middleware/authMiddleware.js';
 import { uploadRequestPhotoMiddleware } from '../middleware/photoUploadMiddleware.js';
+import { StorageError } from '../services/photoStorage.js';
 import { createRequestHandler } from '../controllers/requestController.js';
 import { createAuthHandlers } from '../controllers/authController.js';
 
@@ -247,6 +249,107 @@ test('HTTP POST /api/requests supports multipart photo upload, multipart without
       originalName: 'leak.jpg',
     });
     assert.equal('storageKey' in validBody.request.photo, false);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('central Express 5 error handler catches unhandled Multer, StorageError, JSON parse, and unexpected errors', async () => {
+  const rawUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 10, files: 1 },
+  }).single('photo');
+
+  const requestRouter = express.Router();
+  requestRouter.post('/raw-multer', rawUpload, (_req, res) => {
+    res.json({ success: true });
+  });
+  requestRouter.get('/field-count', () => {
+    throw new multer.MulterError('LIMIT_FIELD_COUNT');
+  });
+  requestRouter.get('/storage-error', () => {
+    throw new StorageError({
+      statusCode: 502,
+      code: 'PHOTO_STORAGE_ERROR',
+      message: 'Could not store the photo right now. Your request was not saved. Please try again.',
+    });
+  });
+  requestRouter.get('/unexpected', () => {
+    throw new Error('sensitive internal crash detail');
+  });
+
+  const app = createApp({ requestRouter });
+  const srv = await startTestServer(app);
+
+  try {
+    // 1. Unhandled Multer LIMIT_FILE_SIZE -> 413 FILE_TOO_LARGE
+    const bigForm = new FormData();
+    bigForm.append('photo', new Blob([Buffer.alloc(32, 0xaa)], { type: 'image/jpeg' }), 'big.jpg');
+    const sizeRes = await fetch(`${srv.baseUrl}/api/requests/raw-multer`, {
+      method: 'POST',
+      body: bigForm,
+    });
+    assert.equal(sizeRes.status, 413);
+    const sizeBody = await sizeRes.json();
+    assert.deepEqual(sizeBody, {
+      success: false,
+      code: 'FILE_TOO_LARGE',
+      message: 'Photo must be 5 MB or smaller',
+      errors: { photo: 'Photo must be 5 MB or smaller' },
+    });
+
+    // 2. Unhandled Multer LIMIT_UNEXPECTED_FILE -> 400 VALIDATION_ERROR
+    const wrongFieldForm = new FormData();
+    wrongFieldForm.append('wrong', new Blob([Buffer.from('ok')], { type: 'image/jpeg' }), 'a.jpg');
+    const unexpectedRes = await fetch(`${srv.baseUrl}/api/requests/raw-multer`, {
+      method: 'POST',
+      body: wrongFieldForm,
+    });
+    assert.equal(unexpectedRes.status, 400);
+    const unexpectedBody = await unexpectedRes.json();
+    assert.equal(unexpectedBody.success, false);
+    assert.equal(unexpectedBody.code, 'VALIDATION_ERROR');
+    assert.ok(unexpectedBody.errors.photo.includes('Only one photo'));
+
+    // 3. Unhandled Multer LIMIT_FIELD_COUNT -> 400 VALIDATION_ERROR
+    const fieldCountRes = await fetch(`${srv.baseUrl}/api/requests/field-count`);
+    assert.equal(fieldCountRes.status, 400);
+    const fieldCountBody = await fieldCountRes.json();
+    assert.equal(fieldCountBody.success, false);
+    assert.equal(fieldCountBody.code, 'VALIDATION_ERROR');
+    assert.ok(fieldCountBody.errors.photo);
+
+    // 4. Malformed JSON -> 400 VALIDATION_ERROR
+    const jsonRes = await fetch(`${srv.baseUrl}/api/requests/raw-multer`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{not-valid-json',
+    });
+    assert.equal(jsonRes.status, 400);
+    const jsonBody = await jsonRes.json();
+    assert.deepEqual(jsonBody, {
+      success: false,
+      code: 'VALIDATION_ERROR',
+      message: 'Invalid JSON payload',
+    });
+
+    // 5. StorageError -> 502 PHOTO_STORAGE_ERROR without stack trace
+    const storageRes = await fetch(`${srv.baseUrl}/api/requests/storage-error`);
+    assert.equal(storageRes.status, 502);
+    const storageBody = await storageRes.json();
+    assert.equal(storageBody.success, false);
+    assert.equal(storageBody.code, 'PHOTO_STORAGE_ERROR');
+    assert.equal('stack' in storageBody, false);
+
+    // 6. Unexpected error -> 500 INTERNAL_SERVER_ERROR without leaking error message or stack
+    const crashRes = await fetch(`${srv.baseUrl}/api/requests/unexpected`);
+    assert.equal(crashRes.status, 500);
+    const crashBody = await crashRes.json();
+    assert.deepEqual(crashBody, {
+      success: false,
+      code: 'INTERNAL_SERVER_ERROR',
+      message: 'Internal server error',
+    });
   } finally {
     await srv.close();
   }

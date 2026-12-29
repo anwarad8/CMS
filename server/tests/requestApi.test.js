@@ -578,3 +578,203 @@ test('createRequest skips photo storage and sets photo to null when no file is a
   assert.equal(res.statusCode, 201);
   assert.equal(res.body.request.photo, null);
 });
+
+test('createRequest maps unexpected storage errors to 502 and timeouts to 503 without saving or leaking internals', async () => {
+  // 1. Plain adapter error -> 502 PHOTO_STORAGE_ERROR
+  let createCalled = false;
+  const createOnCrash = createRequestHandler({
+    generateId: async () => {
+      createCalled = true;
+      return 'REQ-2026-00101';
+    },
+    uploadPhoto: async () => {
+      throw new Error('SECRET_CREDENTIAL_LEAK in upstream SDK');
+    },
+    MaintenanceRequestModel: {
+      async create() {
+        createCalled = true;
+      },
+    },
+  });
+
+  const baseReq = {
+    user: { _id: 'user-123' },
+    file: { originalname: 'leak.jpg', mimetype: 'image/jpeg', buffer: Buffer.from([0xff, 0xd8, 0xff]) },
+    body: {
+      description: 'Leaking water pipe beneath the sink',
+      category: CATEGORIES[0],
+      location: { building: BUILDINGS[0] },
+    },
+  };
+  const res502 = createMockRes();
+  await createOnCrash(baseReq, res502, () => {});
+
+  assert.equal(createCalled, false);
+  assert.equal(res502.statusCode, 502);
+  assert.equal(res502.body.success, false);
+  assert.equal(res502.body.code, 'PHOTO_STORAGE_ERROR');
+  assert.equal(JSON.stringify(res502.body).includes('SECRET_CREDENTIAL_LEAK'), false);
+  assert.equal('stack' in res502.body, false);
+
+  // 2. Network timeout code -> 503 SERVICE_UNAVAILABLE
+  const createOnNetTimeout = createRequestHandler({
+    uploadPhoto: async () => {
+      const err = new Error('connect ETIMEDOUT 10.0.0.5');
+      err.code = 'ETIMEDOUT';
+      throw err;
+    },
+    MaintenanceRequestModel: {
+      async create() {
+        createCalled = true;
+      },
+    },
+  });
+
+  const resNetTimeout = createMockRes();
+  await createOnNetTimeout(baseReq, resNetTimeout, () => {});
+  assert.equal(createCalled, false);
+  assert.equal(resNetTimeout.statusCode, 503);
+  assert.equal(resNetTimeout.body.code, 'SERVICE_UNAVAILABLE');
+  assert.equal(JSON.stringify(resNetTimeout.body).includes('10.0.0.5'), false);
+
+  // 3. Slow upload exceeding uploadTimeoutMs -> 503 immediately + late orphan cleanup
+  const deletedLateKeys = [];
+  const createOnSlowUpload = createRequestHandler({
+    uploadTimeoutMs: 25,
+    uploadPhoto: () =>
+      new Promise((resolve) => {
+        setTimeout(() => {
+          resolve({
+            url: '/api/requests/late/photo',
+            storageKey: 'late-orphan.jpg',
+            mimeType: 'image/jpeg',
+            size: 100,
+            originalName: 'leak.jpg',
+          });
+        }, 60);
+      }),
+    deletePhoto: async (key) => {
+      deletedLateKeys.push(key);
+    },
+    MaintenanceRequestModel: {
+      async create() {
+        createCalled = true;
+      },
+    },
+  });
+
+  const resSlow = createMockRes();
+  await createOnSlowUpload(baseReq, resSlow, () => {});
+  assert.equal(createCalled, false);
+  assert.equal(resSlow.statusCode, 503);
+  assert.equal(resSlow.body.code, 'SERVICE_UNAVAILABLE');
+
+  await new Promise((resolve) => setTimeout(resolve, 90));
+  assert.deepEqual(deletedLateKeys, ['late-orphan.jpg']);
+});
+
+test('createRequest cleans up photo when generateId or DB ValidationError fails, and keeps photo after successful save', async () => {
+  const baseReq = {
+    user: { _id: 'user-123' },
+    file: { originalname: 'leak.jpg', mimetype: 'image/jpeg', buffer: Buffer.from([0xff, 0xd8, 0xff]) },
+    body: {
+      description: 'Leaking water pipe beneath the sink',
+      category: CATEGORIES[0],
+      location: { building: BUILDINGS[0] },
+    },
+  };
+
+  // 1. generateId throws after upload succeeds -> deletePhoto called, create never called
+  const deletedOnCounterFail = [];
+  let createCalled = false;
+  const counterErr = new Error('Counter failed');
+  const createCounterFail = createRequestHandler({
+    generateDocId: () => '676f1a2b3c4d5e6f7a8b9c0d',
+    generateId: async () => {
+      throw counterErr;
+    },
+    uploadPhoto: async () => ({
+      url: '/api/requests/676f1a2b3c4d5e6f7a8b9c0d/photo',
+      storageKey: 'counter-fail.jpg',
+      mimeType: 'image/jpeg',
+      size: 200,
+      originalName: 'leak.jpg',
+    }),
+    deletePhoto: async (key) => {
+      deletedOnCounterFail.push(key);
+    },
+    MaintenanceRequestModel: {
+      async create() {
+        createCalled = true;
+      },
+    },
+  });
+  let forwarded = null;
+  await createCounterFail(baseReq, createMockRes(), (err) => {
+    forwarded = err;
+  });
+  assert.equal(createCalled, false);
+  assert.deepEqual(deletedOnCounterFail, ['counter-fail.jpg']);
+  assert.equal(forwarded, counterErr);
+
+  // 2. Mongoose ValidationError after upload + cleanup failure -> still returns 400 VALIDATION_ERROR
+  const deletedOnValidationFail = [];
+  const createValidationFail = createRequestHandler({
+    generateDocId: () => '676f1a2b3c4d5e6f7a8b9c0d',
+    generateId: async () => 'REQ-2026-00102',
+    uploadPhoto: async () => ({
+      url: '/api/requests/676f1a2b3c4d5e6f7a8b9c0d/photo',
+      storageKey: 'validation-fail.jpg',
+      mimeType: 'image/jpeg',
+      size: 200,
+      originalName: 'leak.jpg',
+    }),
+    deletePhoto: async (key) => {
+      deletedOnValidationFail.push(key);
+      throw new Error('delete failed too');
+    },
+    MaintenanceRequestModel: {
+      async create() {
+        const err = new Error('Validation failed');
+        err.name = 'ValidationError';
+        err.errors = { category: { message: 'Invalid category' } };
+        throw err;
+      },
+    },
+  });
+  const res400 = createMockRes();
+  await createValidationFail(baseReq, res400, () => {});
+  assert.deepEqual(deletedOnValidationFail, ['validation-fail.jpg']);
+  assert.equal(res400.statusCode, 400);
+  assert.equal(res400.body.code, 'VALIDATION_ERROR');
+  assert.equal(res400.body.errors.category, 'Invalid category');
+
+  // 3. Error AFTER create() succeeds -> must NOT delete saved photo
+  const deletedAfterSave = [];
+  const createFormatFail = createRequestHandler({
+    generateDocId: () => '676f1a2b3c4d5e6f7a8b9c0d',
+    generateId: async () => 'REQ-2026-00103',
+    uploadPhoto: async () => ({
+      url: '/api/requests/676f1a2b3c4d5e6f7a8b9c0d/photo',
+      storageKey: 'saved-keep.jpg',
+      mimeType: 'image/jpeg',
+      size: 200,
+      originalName: 'leak.jpg',
+    }),
+    deletePhoto: async (key) => {
+      deletedAfterSave.push(key);
+    },
+    MaintenanceRequestModel: {
+      async create() {
+        // Missing location triggers TypeError inside formatRequest after save
+        return { _id: '676f1a2b3c4d5e6f7a8b9c0d', requestId: 'REQ-2026-00103' };
+      },
+    },
+  });
+  let postSaveError = null;
+  await createFormatFail(baseReq, createMockRes(), (err) => {
+    postSaveError = err;
+  });
+  assert.ok(postSaveError);
+  assert.deepEqual(deletedAfterSave, []);
+});
