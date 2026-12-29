@@ -1,6 +1,12 @@
+import mongoose from 'mongoose';
 import { CATEGORIES, BUILDINGS } from '../constants.js';
 import Counter from '../models/Counter.js';
 import MaintenanceRequest from '../models/MaintenanceRequest.js';
+import {
+  StorageError,
+  deleteRequestPhoto,
+  uploadRequestPhoto,
+} from '../services/photoStorage.js';
 
 export const DESCRIPTION_MIN_LENGTH = 10;
 export const DESCRIPTION_MAX_LENGTH = 1000;
@@ -80,6 +86,21 @@ export function validateCreateRequest(body = {}) {
   };
 }
 
+export function formatPhoto(photo, requestDocId) {
+  if (!photo) {
+    return null;
+  }
+
+  const fallbackUrl = requestDocId ? `/api/requests/${requestDocId}/photo` : null;
+
+  return {
+    url: photo.url || fallbackUrl,
+    mimeType: photo.mimeType,
+    size: photo.size,
+    originalName: photo.originalName,
+  };
+}
+
 export function formatRequest(doc) {
   return {
     id: String(doc._id),
@@ -90,9 +111,11 @@ export function formatRequest(doc) {
       building: doc.location.building,
       ...(doc.location.room ? { room: doc.location.room } : {}),
     },
+    photo: formatPhoto(doc.photo, doc._id),
     status: doc.status,
     requester: String(doc.requester),
     createdAt: doc.createdAt,
+    ...(doc.updatedAt ? { updatedAt: doc.updatedAt } : {}),
   };
 }
 
@@ -100,14 +123,20 @@ export function createRequestHandler({
   MaintenanceRequestModel = MaintenanceRequest,
   CounterModel = Counter,
   generateId = generateRequestId,
+  generateDocId = () => new mongoose.Types.ObjectId(),
+  uploadPhoto = uploadRequestPhoto,
+  deletePhoto = deleteRequestPhoto,
 } = {}) {
   return async function createRequest(req, res, next) {
+    let uploadedPhoto = null;
+
     try {
       const { errors, data } = validateCreateRequest(req.body);
 
       if (Object.keys(errors).length > 0) {
         return res.status(400).json({
           success: false,
+          code: 'VALIDATION_ERROR',
           message: 'Validation failed',
           errors,
         });
@@ -117,17 +146,36 @@ export function createRequestHandler({
       if (!requesterId) {
         return res.status(401).json({
           success: false,
+          code: 'UNAUTHORIZED',
           message: 'Not authorized',
         });
+      }
+
+      let docId;
+      let photoMetadata = null;
+
+      if (req.file) {
+        docId = generateDocId();
+        const stored = await uploadPhoto(req.file, { requestId: String(docId) });
+        if (!stored || !stored.storageKey) {
+          throw new StorageError();
+        }
+        uploadedPhoto = stored;
+        photoMetadata = {
+          ...stored,
+          url: stored.url || `/api/requests/${docId}/photo`,
+        };
       }
 
       const requestId = await generateId(CounterModel);
 
       const created = await MaintenanceRequestModel.create({
+        ...(docId ? { _id: docId } : {}),
         requestId,
         description: data.description,
         category: data.category,
         location: data.location,
+        photo: photoMetadata,
         requester: requesterId,
       });
 
@@ -136,6 +184,23 @@ export function createRequestHandler({
         request: formatRequest(created),
       });
     } catch (error) {
+      if (uploadedPhoto?.storageKey) {
+        try {
+          await deletePhoto(uploadedPhoto.storageKey);
+        } catch (cleanupError) {
+          console.error('Failed to clean up orphaned request photo:', cleanupError);
+        }
+      }
+
+      if (error instanceof StorageError) {
+        return res.status(error.statusCode).json({
+          success: false,
+          code: error.code,
+          message: error.message,
+          ...(error.statusCode < 500 ? { errors: { photo: error.message } } : {}),
+        });
+      }
+
       if (error?.name === 'ValidationError') {
         const fieldErrors = {};
         for (const [field, err] of Object.entries(error.errors || {})) {
@@ -143,6 +208,7 @@ export function createRequestHandler({
         }
         return res.status(400).json({
           success: false,
+          code: 'VALIDATION_ERROR',
           message: 'Validation failed',
           errors: fieldErrors,
         });

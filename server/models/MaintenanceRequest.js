@@ -1,5 +1,56 @@
 import mongoose from 'mongoose';
-import { CATEGORIES, BUILDINGS } from '../constants.js';
+import {
+    CATEGORIES,
+    BUILDINGS,
+    ALLOWED_PHOTO_MIME_TYPES,
+    PHOTO_MAX_SIZE_BYTES
+} from '../constants.js';
+
+const photoSchema = new mongoose.Schema(
+    {
+        url: {
+            type: String,
+            required: true,
+            trim: true
+        },
+
+        // Internal storage identifier (provider publicId if using cloud storage).
+        // Never exposed in HTTP API responses.
+        storageKey: {
+            type: String,
+            required: true,
+            trim: true
+        },
+
+        mimeType: {
+            type: String,
+            enum: ALLOWED_PHOTO_MIME_TYPES,
+            required: true
+        },
+
+        size: {
+            type: Number,
+            required: true,
+            min: 1,
+            max: PHOTO_MAX_SIZE_BYTES
+        },
+
+        originalName: {
+            type: String,
+            required: true,
+            trim: true,
+            maxlength: 255
+        },
+
+        uploadedAt: {
+            type: Date,
+            default: Date.now
+        }
+    },
+    {
+        _id: false
+    }
+);
 
 const maintenanceRequestSchema = new mongoose.Schema(
     {
@@ -34,6 +85,11 @@ const maintenanceRequestSchema = new mongoose.Schema(
                 type: String,
                 trim: true
             }
+        },
+
+        photo: {
+            type: photoSchema,
+            default: null
         },
 
         status: {

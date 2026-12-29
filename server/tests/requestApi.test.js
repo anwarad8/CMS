@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CATEGORIES, BUILDINGS } from '../constants.js';
+import mongoose from 'mongoose';
+import { CATEGORIES, BUILDINGS, PHOTO_MAX_SIZE_BYTES } from '../constants.js';
+import MaintenanceRequest from '../models/MaintenanceRequest.js';
+import { StorageError } from '../services/photoStorage.js';
 import { createProtectMiddleware } from '../middleware/authMiddleware.js';
 import {
   createRequestHandler,
@@ -306,4 +309,272 @@ test('createRequest forwards unexpected errors to next', async () => {
   });
 
   assert.equal(forwardedError, dbError);
+});
+
+// --- photo integration & schema tests ---
+
+test('MaintenanceRequest schema accepts omitted photo, valid photo, and rejects invalid photo metadata', async () => {
+  const baseDoc = {
+    requestId: 'REQ-2026-00010',
+    description: 'Water pipe leaking near the entrance',
+    category: CATEGORIES[0],
+    location: { building: BUILDINGS[0], room: '101' },
+    requester: new mongoose.Types.ObjectId(),
+  };
+
+  const withoutPhoto = new MaintenanceRequest(baseDoc);
+  assert.equal(withoutPhoto.photo, null);
+  await withoutPhoto.validate();
+
+  const withPhoto = new MaintenanceRequest({
+    ...baseDoc,
+    photo: {
+      url: '/api/requests/676f1a2b3c4d5e6f7a8b9c0d/photo',
+      storageKey: 'uuid-123.jpg',
+      mimeType: 'image/jpeg',
+      size: 2048,
+      originalName: 'pipe.jpg',
+    },
+  });
+  await withPhoto.validate();
+  assert.equal(withPhoto.photo.storageKey, 'uuid-123.jpg');
+  assert.ok(withPhoto.photo.uploadedAt instanceof Date);
+
+  const invalidPhoto = new MaintenanceRequest({
+    ...baseDoc,
+    photo: {
+      url: '/api/requests/676f1a2b3c4d5e6f7a8b9c0d/photo',
+      mimeType: 'image/gif',
+      size: PHOTO_MAX_SIZE_BYTES + 1,
+      originalName: 'bad.gif',
+    },
+  });
+  await assert.rejects(invalidPhoto.validate(), (err) => {
+    assert.ok(err.errors['photo.storageKey']);
+    assert.ok(err.errors['photo.mimeType']);
+    assert.ok(err.errors['photo.size']);
+    return true;
+  });
+});
+
+test('createRequest validates body before uploading photo and skips storage on invalid input', async () => {
+  let uploadCalled = false;
+  let createCalled = false;
+
+  const createRequest = createRequestHandler({
+    uploadPhoto: async () => {
+      uploadCalled = true;
+      return { storageKey: 'should-not-upload.jpg' };
+    },
+    MaintenanceRequestModel: {
+      async create() {
+        createCalled = true;
+      },
+    },
+  });
+
+  const req = {
+    user: { _id: 'user-123' },
+    file: { originalname: 'leak.jpg', mimetype: 'image/jpeg', buffer: Buffer.from([0xff, 0xd8, 0xff]) },
+    body: { description: 'short', category: 'Bad', location: {} },
+  };
+  const res = createMockRes();
+
+  await createRequest(req, res, () => {});
+
+  assert.equal(uploadCalled, false);
+  assert.equal(createCalled, false);
+  assert.equal(res.statusCode, 400);
+  assert.equal(res.body.code, 'VALIDATION_ERROR');
+});
+
+test('createRequest uploads photo, saves metadata, and omits storageKey from response', async () => {
+  const fixedDocId = '676f1a2b3c4d5e6f7a8b9c0d';
+  let uploadArgs = null;
+  let createdPayload = null;
+
+  const createRequest = createRequestHandler({
+    generateDocId: () => fixedDocId,
+    generateId: async () => 'REQ-2026-00055',
+    uploadPhoto: async (file, options) => {
+      uploadArgs = { file, options };
+      return {
+        url: null,
+        storageKey: 'opaque-uuid.jpg',
+        mimeType: 'image/jpeg',
+        size: 1234,
+        originalName: 'leak.jpg',
+        uploadedAt: new Date('2026-12-29T06:00:00.000Z'),
+      };
+    },
+    MaintenanceRequestModel: {
+      async create(payload) {
+        createdPayload = payload;
+        return {
+          ...payload,
+          status: 'Submitted',
+          createdAt: '2026-12-29T06:00:00.000Z',
+          updatedAt: '2026-12-29T06:00:00.000Z',
+        };
+      },
+    },
+  });
+
+  const req = {
+    user: { _id: 'user-123' },
+    file: { originalname: 'leak.jpg', mimetype: 'image/jpeg', buffer: Buffer.from([0xff, 0xd8, 0xff]) },
+    body: {
+      description: 'Leaking water pipe beneath the sink',
+      category: CATEGORIES[0],
+      location: { building: BUILDINGS[0], room: '204' },
+    },
+  };
+  const res = createMockRes();
+  let nextErr = null;
+
+  await createRequest(req, res, (err) => {
+    nextErr = err;
+  });
+
+  assert.equal(nextErr, null);
+  assert.equal(res.statusCode, 201);
+  assert.equal(uploadArgs.options.requestId, fixedDocId);
+  assert.equal(createdPayload._id, fixedDocId);
+  assert.equal(createdPayload.photo.storageKey, 'opaque-uuid.jpg');
+  assert.equal(createdPayload.photo.url, `/api/requests/${fixedDocId}/photo`);
+  assert.deepEqual(res.body.request.photo, {
+    url: `/api/requests/${fixedDocId}/photo`,
+    mimeType: 'image/jpeg',
+    size: 1234,
+    originalName: 'leak.jpg',
+  });
+  assert.equal('storageKey' in res.body.request.photo, false);
+});
+
+test('createRequest returns 502/503 without saving request when photo storage fails', async () => {
+  for (const [statusCode, code] of [
+    [502, 'PHOTO_STORAGE_ERROR'],
+    [503, 'SERVICE_UNAVAILABLE'],
+  ]) {
+    let generateIdCalled = false;
+    let createCalled = false;
+
+    const createRequest = createRequestHandler({
+      generateId: async () => {
+        generateIdCalled = true;
+        return 'REQ-2026-00099';
+      },
+      uploadPhoto: async () => {
+        throw new StorageError({ statusCode, code, message: `Storage failed (${statusCode})` });
+      },
+      MaintenanceRequestModel: {
+        async create() {
+          createCalled = true;
+        },
+      },
+    });
+
+    const req = {
+      user: { _id: 'user-123' },
+      file: { originalname: 'leak.jpg', mimetype: 'image/jpeg', buffer: Buffer.from([0xff, 0xd8, 0xff]) },
+      body: {
+        description: 'Leaking water pipe beneath the sink',
+        category: CATEGORIES[0],
+        location: { building: BUILDINGS[0] },
+      },
+    };
+    const res = createMockRes();
+    let nextErr = null;
+
+    await createRequest(req, res, (err) => {
+      nextErr = err;
+    });
+
+    assert.equal(nextErr, null);
+    assert.equal(generateIdCalled, false);
+    assert.equal(createCalled, false);
+    assert.equal(res.statusCode, statusCode);
+    assert.equal(res.body.success, false);
+    assert.equal(res.body.code, code);
+  }
+});
+
+test('createRequest cleans up uploaded photo if DB save fails', async () => {
+  const dbError = new Error('Mongo write failed');
+  const deletedKeys = [];
+
+  const createRequest = createRequestHandler({
+    generateDocId: () => '676f1a2b3c4d5e6f7a8b9c0d',
+    generateId: async () => 'REQ-2026-00077',
+    uploadPhoto: async () => ({
+      url: '/api/requests/676f1a2b3c4d5e6f7a8b9c0d/photo',
+      storageKey: 'orphan-123.jpg',
+      mimeType: 'image/jpeg',
+      size: 512,
+      originalName: 'leak.jpg',
+    }),
+    deletePhoto: async (key) => {
+      deletedKeys.push(key);
+      throw new Error('cleanup also failed');
+    },
+    MaintenanceRequestModel: {
+      async create() {
+        throw dbError;
+      },
+    },
+  });
+
+  const req = {
+    user: { _id: 'user-123' },
+    file: { originalname: 'leak.jpg', mimetype: 'image/jpeg', buffer: Buffer.from([0xff, 0xd8, 0xff]) },
+    body: {
+      description: 'Leaking water pipe beneath the sink',
+      category: CATEGORIES[0],
+      location: { building: BUILDINGS[0] },
+    },
+  };
+  const res = createMockRes();
+  let forwardedError = null;
+
+  await createRequest(req, res, (err) => {
+    forwardedError = err;
+  });
+
+  assert.deepEqual(deletedKeys, ['orphan-123.jpg']);
+  assert.equal(forwardedError, dbError);
+});
+
+test('createRequest skips photo storage and sets photo to null when no file is attached', async () => {
+  let uploadCalled = false;
+  let createdPayload = null;
+
+  const createRequest = createRequestHandler({
+    generateId: async () => 'REQ-2026-00088',
+    uploadPhoto: async () => {
+      uploadCalled = true;
+    },
+    MaintenanceRequestModel: {
+      async create(payload) {
+        createdPayload = payload;
+        return { _id: 'req-no-photo', ...payload, status: 'Submitted', createdAt: '2026-12-29T06:00:00.000Z' };
+      },
+    },
+  });
+
+  const req = {
+    user: { _id: 'user-123' },
+    body: {
+      description: 'Broken chair in lecture hall 2',
+      category: CATEGORIES[2],
+      location: { building: BUILDINGS[2] },
+    },
+  };
+  const res = createMockRes();
+
+  await createRequest(req, res, () => {});
+
+  assert.equal(uploadCalled, false);
+  assert.equal(createdPayload.photo, null);
+  assert.equal(res.statusCode, 201);
+  assert.equal(res.body.request.photo, null);
 });
