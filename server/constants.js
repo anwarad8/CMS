@@ -36,3 +36,8 @@ export const BUILDINGS = [
   'FBE Library',
   'FBE Student Dormitory',
 ];
+
+export const PHOTO_FIELD_NAME = 'photo';
+export const PHOTO_MAX_SIZE_BYTES = 5 * 1024 * 1024;
+export const ALLOWED_PHOTO_MIME_TYPES = ['image/jpeg', 'image/png'];
+export const ALLOWED_PHOTO_EXTENSIONS = ['.jpg', '.jpeg', '.png'];
