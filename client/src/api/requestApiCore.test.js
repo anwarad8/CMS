@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildCreateRequestPayload, createRequestApi } from './requestApiCore.js';
+import {
+  buildCreateRequestPayload,
+  buildEditRequestPayload,
+  buildEditRequestFormData,
+  createRequestApi,
+} from './requestApiCore.js';
 
 const formValues = {
   title: 'Broken light',
@@ -10,7 +15,7 @@ const formValues = {
   building: 'New Building (Graduate & CS)',
   floor: '2',
   room: '204',
-  photo: [{ name: 'photo.png' }],
+  photo: [],
 };
 
 test('builds the API payload without UI-only fields or the deferred photo', () => {
@@ -19,6 +24,7 @@ test('builds the API payload without UI-only fields or the deferred photo', () =
     description: 'The light in the hallway is not working.',
     category: 'Electrical & Lighting',
     location: {
+      campusArea: '4 Kilo (CNCS)',
       building: 'New Building (Graduate & CS)',
       floor: '2',
       room: '204',
@@ -29,7 +35,10 @@ test('builds the API payload without UI-only fields or the deferred photo', () =
 test('omits empty optional location fields', () => {
   assert.deepEqual(
     buildCreateRequestPayload({ ...formValues, floor: '', room: '' }).location,
-    { building: 'New Building (Graduate & CS)' }
+    {
+      campusArea: '4 Kilo (CNCS)',
+      building: 'New Building (Graduate & CS)',
+    }
   );
 });
 
@@ -59,4 +68,75 @@ test('rejects a success response without a request ID', async () => {
   });
 
   await assert.rejects(api.createRequest(formValues), /did not return a request ID/);
+});
+
+test('builds the JSON payload for editing a request', () => {
+  assert.deepEqual(buildEditRequestPayload(formValues), {
+    title: 'Broken light',
+    description: 'The light in the hallway is not working.',
+    category: 'Electrical & Lighting',
+    location: {
+      campusArea: '4 Kilo (CNCS)',
+      building: 'New Building (Graduate & CS)',
+      floor: '2',
+      room: '204',
+    },
+  });
+});
+
+test('builds bracket-notation multipart data for photo edits', () => {
+  const file = new Blob(['photo'], { type: 'image/png' });
+  const values = { ...formValues, photo: [file] };
+  const formData = buildEditRequestFormData(values, { removePhoto: false });
+
+  assert.equal(formData.get('title'), 'Broken light');
+  assert.equal(formData.get('location[campusArea]'), '4 Kilo (CNCS)');
+  assert.equal(formData.get('location[building]'), 'New Building (Graduate & CS)');
+  assert.equal(formData.get('photo').type, 'image/png');
+  assert.equal(formData.get('removePhoto'), null);
+});
+
+test('supports removing an existing photo while editing text fields', () => {
+  const formData = buildEditRequestFormData(formValues, { removePhoto: true });
+  assert.equal(formData.get('removePhoto'), 'true');
+  assert.equal(formData.get('photo'), null);
+});
+
+test('lists, reads, edits, and cancels own requests through the contract routes', async () => {
+  const calls = [];
+  const api = createRequestApi({
+    async get(path, options) {
+      calls.push({ method: 'get', path, options });
+      if (path === '/requests/mine') {
+        return {
+          data: {
+            success: true,
+            requests: [],
+            pagination: { page: 1, limit: 20, total: 0, totalPages: 0 },
+          },
+        };
+      }
+      return { data: { success: true, request: { id: 'request-1', status: 'Submitted' } } };
+    },
+    async patch(path, payload) {
+      calls.push({ method: 'patch', path, payload });
+      return { data: { success: true, request: { id: 'request-1', status: 'Submitted' } } };
+    },
+    async post(path, payload) {
+      calls.push({ method: 'post', path, payload });
+      return { data: { success: true, request: { id: 'request-1', status: 'Cancelled' } } };
+    },
+  });
+
+  await api.listMyRequests();
+  await api.getMyRequest('request-1');
+  await api.editMyRequest('request-1', formValues);
+  await api.cancelMyRequest('request-1');
+
+  assert.deepEqual(calls.map(({ method, path }) => ({ method, path })), [
+    { method: 'get', path: '/requests/mine' },
+    { method: 'get', path: '/requests/request-1' },
+    { method: 'patch', path: '/requests/request-1' },
+    { method: 'post', path: '/requests/request-1/cancel' },
+  ]);
 });

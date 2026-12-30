@@ -44,6 +44,10 @@ export function RequestForm({
   initialValues = EMPTY_REQUEST_VALUES,
   onValidSubmit,
   onCancel,
+  submitLabel = 'Submit request',
+  cancelLabel = 'Cancel',
+  ariaLabel = 'New maintenance request',
+  photoHelperText,
 }) {
   const [summaryMessage, setSummaryMessage] = useState('');
 
@@ -113,7 +117,7 @@ export function RequestForm({
     <form
       method="post"
       noValidate
-      aria-label="New maintenance request"
+      aria-label={ariaLabel}
       onSubmit={handleSubmit(onValid, onInvalid)}
       className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-8"
     >
@@ -148,7 +152,10 @@ export function RequestForm({
             label="Photo"
             type="file"
             accept="image/jpeg,image/png"
-            helperText="Optional preview only. Photo upload is deferred; the selected file will not be sent."
+            helperText={
+              photoHelperText ??
+              'Optional. Choose one JPEG or PNG image up to 5 MB. Avoid faces and private belongings.'
+            }
             error={errors.photo?.message}
             {...register('photo')}
           />
@@ -214,7 +221,7 @@ export function RequestForm({
 
           <div className="flex flex-col-reverse gap-3 pt-2 lg:flex-row">
             <Button variant="secondary" onClick={onCancel} className="lg:flex-1">
-              Cancel
+              {cancelLabel}
             </Button>
             <Button
               type="submit"
@@ -223,7 +230,7 @@ export function RequestForm({
               loadingText="Submitting..."
               className="lg:flex-1"
             >
-              Submit request
+              {submitLabel}
             </Button>
           </div>
         </div>
