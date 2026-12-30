@@ -10,6 +10,8 @@ import { Login } from './pages/Login';
 import MyRequests from './pages/MyRequests.jsx';
 import NotFound from './pages/NotFound.jsx';
 import { Register } from './pages/Register';
+import EditRequestPage from './pages/EditRequestPage.jsx';
+import RequestDetailPage from './pages/RequestDetailPage.jsx';
 import RequestPage from './pages/RequestPage.jsx';
 
 /*
@@ -89,6 +91,8 @@ export default function App() {
           >
             <Route path="/new-request" element={<RequestPage />} />
             <Route path="/my-requests" element={<MyRequests />} />
+            <Route path="/my-requests/:id" element={<RequestDetailPage />} />
+            <Route path="/my-requests/:id/edit" element={<EditRequestPage />} />
           </Route>
 
           <Route path="*" element={<NotFound />} />
