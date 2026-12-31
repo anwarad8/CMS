@@ -1,5 +1,12 @@
 import mongoose from 'mongoose';
-import { CATEGORIES, BUILDINGS } from '../constants.js';
+import {
+  BUILDING_METADATA,
+  CAMPUS_AREAS,
+  CATEGORIES,
+  FLOOR_MAX_LENGTH,
+  ROOM_MAX_LENGTH,
+  TITLE_MAX_LENGTH,
+} from '../constants.js';
 import Counter from '../models/Counter.js';
 import MaintenanceRequest from '../models/MaintenanceRequest.js';
 import {
@@ -137,6 +144,7 @@ export async function generateRequestId(
 export function validateCreateRequest(body = {}) {
   const errors = {};
 
+  const title = typeof body.title === 'string' ? body.title.trim() : '';
   const description =
     typeof body.description === 'string' ? body.description.trim() : '';
   const category = typeof body.category === 'string' ? body.category.trim() : '';
@@ -144,10 +152,25 @@ export function validateCreateRequest(body = {}) {
     body.location && typeof body.location === 'object' && !Array.isArray(body.location)
       ? body.location
       : null;
+  const campusArea =
+    rawLocation && typeof rawLocation.campusArea === 'string'
+      ? rawLocation.campusArea.trim()
+      : '';
   const building =
     rawLocation && typeof rawLocation.building === 'string'
       ? rawLocation.building.trim()
       : '';
+  const buildingMetadata = BUILDING_METADATA.find((item) => item.name === building);
+  const floor =
+    rawLocation && typeof rawLocation.floor === 'string' ? rawLocation.floor.trim() : '';
+  const room =
+    rawLocation && typeof rawLocation.room === 'string' ? rawLocation.room.trim() : '';
+
+  if (!title) {
+    errors.title = 'Title is required';
+  } else if (title.length > TITLE_MAX_LENGTH) {
+    errors.title = `Title must be ${TITLE_MAX_LENGTH} characters or fewer`;
+  }
 
   if (!description) {
     errors.description = 'Description is required';
@@ -163,25 +186,49 @@ export function validateCreateRequest(body = {}) {
     errors.category = 'Category must be one of the supported values';
   }
 
-  if (!building) {
-    errors['location.building'] = 'Building is required';
-  } else if (!BUILDINGS.includes(building)) {
-    errors['location.building'] = 'Building must be one of the supported values';
+  if (!campusArea) {
+    errors['location.campusArea'] = 'Campus area is required';
+  } else if (!CAMPUS_AREAS.includes(campusArea)) {
+    errors['location.campusArea'] = 'Campus area must be one of the supported values';
   }
 
-  let room;
-  if (rawLocation && rawLocation.room !== undefined && rawLocation.room !== null) {
-    if (typeof rawLocation.room !== 'string') {
-      errors['location.room'] = 'Room must be a string';
-    } else {
-      const trimmedRoom = rawLocation.room.trim();
-      if (trimmedRoom) {
-        room = trimmedRoom;
-      }
+  if (!building) {
+    errors['location.building'] = 'Building is required';
+  } else if (!buildingMetadata) {
+    errors['location.building'] = 'Building must be one of the supported values';
+  } else if (buildingMetadata.campusArea !== campusArea) {
+    errors['location.building'] = 'Building must be in the selected campus area';
+  }
+
+  if (rawLocation?.floor !== undefined && rawLocation.floor !== null) {
+    if (typeof rawLocation.floor !== 'string') {
+      errors['location.floor'] = 'Floor must be a string';
+    } else if (floor.length > FLOOR_MAX_LENGTH) {
+      errors['location.floor'] = `Floor must be ${FLOOR_MAX_LENGTH} characters or fewer`;
     }
   }
 
-  const location = { building };
+  if (rawLocation?.room !== undefined && rawLocation.room !== null) {
+    if (typeof rawLocation.room !== 'string') {
+      errors['location.room'] = 'Room must be a string';
+    } else if (room.length > ROOM_MAX_LENGTH) {
+      errors['location.room'] = `Room or dorm number must be ${ROOM_MAX_LENGTH} characters or fewer`;
+    }
+  }
+
+  if (buildingMetadata?.isDormitory) {
+    if (!floor) {
+      errors['location.floor'] = 'Floor is required for dormitories';
+    }
+    if (!room) {
+      errors['location.room'] = 'Room or dorm number is required for dormitories';
+    }
+  }
+
+  const location = { campusArea, building };
+  if (floor) {
+    location.floor = floor;
+  }
   if (room) {
     location.room = room;
   }
@@ -189,6 +236,7 @@ export function validateCreateRequest(body = {}) {
   return {
     errors,
     data: {
+      title,
       description,
       category,
       location,
@@ -215,10 +263,13 @@ export function formatRequest(doc) {
   return {
     id: String(doc._id),
     requestId: doc.requestId,
+    title: doc.title,
     description: doc.description,
     category: doc.category,
     location: {
+      campusArea: doc.location.campusArea,
       building: doc.location.building,
+      ...(doc.location.floor ? { floor: doc.location.floor } : {}),
       ...(doc.location.room ? { room: doc.location.room } : {}),
     },
     photo: formatPhoto(doc.photo, doc._id),
@@ -297,10 +348,18 @@ export function createRequestHandler({
       const created = await MaintenanceRequestModel.create({
         ...(docId ? { _id: docId } : {}),
         requestId,
+        title: data.title,
         description: data.description,
         category: data.category,
         location: data.location,
         photo: photoMetadata,
+        statusHistory: [
+          {
+            oldStatus: null,
+            newStatus: 'Submitted',
+            changedBy: requesterId,
+          },
+        ],
         requester: requesterId,
       });
       requestSaved = true;

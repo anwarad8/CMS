@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import mongoose from 'mongoose';
-import { CATEGORIES, BUILDINGS, PHOTO_MAX_SIZE_BYTES } from '../constants.js';
+import { CAMPUS_AREAS, CATEGORIES, BUILDINGS, PHOTO_MAX_SIZE_BYTES } from '../constants.js';
 import MaintenanceRequest from '../models/MaintenanceRequest.js';
 import { StorageError } from '../services/photoStorage.js';
 import { createProtectMiddleware } from '../middleware/authMiddleware.js';
@@ -146,9 +146,11 @@ test('generateRequestId formats a 5-digit zero-padded REQ-<year>-<seq> ID', asyn
 
 test('validateCreateRequest accepts valid payload with optional room', () => {
   const { errors, data } = validateCreateRequest({
+    title: '  Restroom sink leak  ',
     description: '  Leaking pipe under the sink in restroom  ',
     category: CATEGORIES[0],
     location: {
+      campusArea: CAMPUS_AREAS[0],
       building: BUILDINGS[0],
       room: ' 204 ',
     },
@@ -156,9 +158,11 @@ test('validateCreateRequest accepts valid payload with optional room', () => {
 
   assert.deepEqual(errors, {});
   assert.deepEqual(data, {
+    title: 'Restroom sink leak',
     description: 'Leaking pipe under the sink in restroom',
     category: CATEGORIES[0],
     location: {
+      campusArea: CAMPUS_AREAS[0],
       building: BUILDINGS[0],
       room: '204',
     },
@@ -167,16 +171,18 @@ test('validateCreateRequest accepts valid payload with optional room', () => {
 
 test('validateCreateRequest omits blank room and accepts missing room', () => {
   const { errors, data } = validateCreateRequest({
+    title: 'Flickering hallway light',
     description: 'Main hallway light is flickering constantly',
     category: CATEGORIES[1],
     location: {
+      campusArea: CAMPUS_AREAS[0],
       building: BUILDINGS[1],
       room: '   ',
     },
   });
 
   assert.deepEqual(errors, {});
-  assert.deepEqual(data.location, { building: BUILDINGS[1] });
+  assert.deepEqual(data.location, { campusArea: CAMPUS_AREAS[0], building: BUILDINGS[1] });
 });
 
 test('validateCreateRequest rejects missing or invalid description, category, and building', () => {
@@ -190,16 +196,44 @@ test('validateCreateRequest rejects missing or invalid description, category, an
 
   assert.ok(errors.description);
   assert.ok(errors.category);
+  assert.ok(errors['location.campusArea']);
   assert.ok(errors['location.building']);
 });
 
 test('validateCreateRequest rejects missing location object', () => {
   const { errors } = validateCreateRequest({
+    title: 'Broken entrance lock',
     description: 'Broken door lock on classroom entrance',
     category: CATEGORIES[3],
   });
 
+  assert.equal(errors['location.campusArea'], 'Campus area is required');
   assert.equal(errors['location.building'], 'Building is required');
+});
+
+test('validateCreateRequest requires floor and room only for dormitory buildings', () => {
+  const basePayload = {
+    title: 'Dormitory water leak',
+    description: 'Water is leaking near the dormitory bathroom',
+    category: CATEGORIES[0],
+    location: {
+      campusArea: CAMPUS_AREAS[0],
+      building: '4 Kilo Male Dormitory - Block A',
+    },
+  };
+
+  const missingDormitoryLocation = validateCreateRequest(basePayload);
+  assert.equal(missingDormitoryLocation.errors['location.floor'], 'Floor is required for dormitories');
+  assert.equal(
+    missingDormitoryLocation.errors['location.room'],
+    'Room or dorm number is required for dormitories'
+  );
+
+  const nonDormitory = validateCreateRequest({
+    ...basePayload,
+    location: { campusArea: CAMPUS_AREAS[0], building: BUILDINGS[0] },
+  });
+  assert.deepEqual(nonDormitory.errors, {});
 });
 
 // --- createRequest controller tests ---
@@ -209,9 +243,10 @@ test('createRequest saves request with generated requestId and returns 201', asy
   const createdDoc = {
     _id: 'req-mongo-1',
     requestId: 'REQ-2026-00001',
+    title: 'Broken computer lab socket',
     description: 'Broken power socket in computer lab',
     category: CATEGORIES[1],
-    location: { building: BUILDINGS[0], room: '101' },
+    location: { campusArea: CAMPUS_AREAS[0], building: BUILDINGS[0], floor: '1', room: '101' },
     status: 'Submitted',
     requester: 'user-123',
     createdAt: '2026-12-10T12:00:00.000Z',
@@ -230,9 +265,10 @@ test('createRequest saves request with generated requestId and returns 201', asy
   const req = {
     user: { _id: 'user-123' },
     body: {
+      title: 'Broken computer lab socket',
       description: 'Broken power socket in computer lab',
       category: CATEGORIES[1],
-      location: { building: BUILDINGS[0], room: '101' },
+      location: { campusArea: CAMPUS_AREAS[0], building: BUILDINGS[0], floor: '1', room: '101' },
     },
   };
   const res = createMockRes();
@@ -246,9 +282,65 @@ test('createRequest saves request with generated requestId and returns 201', asy
   assert.equal(res.statusCode, 201);
   assert.equal(res.body.success, true);
   assert.equal(res.body.request.requestId, 'REQ-2026-00001');
+  assert.equal(res.body.request.title, 'Broken computer lab socket');
   assert.equal(res.body.request.category, CATEGORIES[1]);
-  assert.deepEqual(res.body.request.location, { building: BUILDINGS[0], room: '101' });
+  assert.deepEqual(res.body.request.location, {
+    campusArea: CAMPUS_AREAS[0],
+    building: BUILDINGS[0],
+    floor: '1',
+    room: '101',
+  });
+  assert.equal(createdPayload.title, 'Broken computer lab socket');
+  assert.deepEqual(createdPayload.location, {
+    campusArea: CAMPUS_AREAS[0],
+    building: BUILDINGS[0],
+    floor: '1',
+    room: '101',
+  });
+  assert.equal(createdPayload.statusHistory[0].newStatus, 'Submitted');
   assert.equal(createdPayload.requester, 'user-123');
+});
+
+test('createRequest payload passes real Mongoose validation with Sprint 2 fields', async () => {
+  let validatedRequest;
+  const requester = new mongoose.Types.ObjectId();
+  const createRequest = createRequestHandler({
+    generateId: async () => 'REQ-2026-00110',
+    MaintenanceRequestModel: {
+      async create(payload) {
+        validatedRequest = new MaintenanceRequest(payload);
+        await validatedRequest.validate();
+        return validatedRequest;
+      },
+    },
+  });
+
+  const req = {
+    user: { _id: requester },
+    body: {
+      title: 'Broken light in lecture hall',
+      description: 'The main light is broken in the lecture hall',
+      category: CATEGORIES[1],
+      location: {
+        campusArea: CAMPUS_AREAS[0],
+        building: BUILDINGS[0],
+        floor: '2',
+        room: '204',
+      },
+    },
+  };
+  const res = createMockRes();
+
+  await createRequest(req, res, (error) => {
+    throw error;
+  });
+
+  assert.equal(res.statusCode, 201);
+  assert.equal(validatedRequest.title, req.body.title);
+  assert.deepEqual(validatedRequest.location.toObject(), req.body.location);
+  assert.equal(String(validatedRequest.requester), String(requester));
+  assert.equal(validatedRequest.status, 'Submitted');
+  assert.equal(validatedRequest.statusHistory[0].newStatus, 'Submitted');
 });
 
 test('createRequest returns 400 with field errors when validation fails', async () => {
@@ -264,6 +356,7 @@ test('createRequest returns 400 with field errors when validation fails', async 
   const req = {
     user: { _id: 'user-123' },
     body: {
+      title: '',
       description: '',
       category: '',
       location: {},
@@ -278,8 +371,43 @@ test('createRequest returns 400 with field errors when validation fails', async 
   assert.equal(res.body.success, false);
   assert.equal(res.body.message, 'Validation failed');
   assert.ok(res.body.errors.description);
+  assert.ok(res.body.errors.title);
   assert.ok(res.body.errors.category);
+  assert.ok(res.body.errors['location.campusArea']);
   assert.ok(res.body.errors['location.building']);
+});
+
+test('createRequest rejects a building outside the selected campus area', async () => {
+  let createCalled = false;
+  const createRequest = createRequestHandler({
+    MaintenanceRequestModel: {
+      async create() {
+        createCalled = true;
+      },
+    },
+  });
+  const req = {
+    user: { _id: 'user-123' },
+    body: {
+      title: 'Broken classroom light',
+      description: 'The light is broken in the classroom',
+      category: CATEGORIES[0],
+      location: {
+        campusArea: CAMPUS_AREAS[1],
+        building: BUILDINGS[0],
+      },
+    },
+  };
+  const res = createMockRes();
+
+  await createRequest(req, res, () => {});
+
+  assert.equal(res.statusCode, 400);
+  assert.equal(
+    res.body.errors['location.building'],
+    'Building must be in the selected campus area'
+  );
+  assert.equal(createCalled, false);
 });
 
 test('createRequest forwards unexpected errors to next', async () => {
@@ -296,9 +424,10 @@ test('createRequest forwards unexpected errors to next', async () => {
   const req = {
     user: { _id: 'user-123' },
     body: {
+      title: 'Broken classroom chair',
       description: 'Broken chair in lecture hall 2',
       category: CATEGORIES[2],
-      location: { building: BUILDINGS[2] },
+      location: { campusArea: CAMPUS_AREAS[0], building: BUILDINGS[2] },
     },
   };
   const res = createMockRes();
@@ -316,9 +445,10 @@ test('createRequest forwards unexpected errors to next', async () => {
 test('MaintenanceRequest schema accepts omitted photo, valid photo, and rejects invalid photo metadata', async () => {
   const baseDoc = {
     requestId: 'REQ-2026-00010',
+    title: 'Water leak near entrance',
     description: 'Water pipe leaking near the entrance',
     category: CATEGORIES[0],
-    location: { building: BUILDINGS[0], room: '101' },
+    location: { campusArea: CAMPUS_AREAS[0], building: BUILDINGS[0], room: '101' },
     requester: new mongoose.Types.ObjectId(),
   };
 
@@ -353,6 +483,69 @@ test('MaintenanceRequest schema accepts omitted photo, valid photo, and rejects 
     assert.ok(err.errors['photo.storageKey']);
     assert.ok(err.errors['photo.mimeType']);
     assert.ok(err.errors['photo.size']);
+    return true;
+  });
+});
+
+test('MaintenanceRequest schema validates Sprint 2 fields and defaults', async () => {
+  const requester = new mongoose.Types.ObjectId();
+  const assignedWorker = new mongoose.Types.ObjectId();
+  const noteAuthor = new mongoose.Types.ObjectId();
+  const request = new MaintenanceRequest({
+    requestId: 'REQ-2026-00011',
+    title: '  Water leak  ',
+    description: 'Water pipe leaking near the entrance',
+    category: CATEGORIES[0],
+    location: {
+      campusArea: CAMPUS_AREAS[0],
+      building: BUILDINGS[0],
+    },
+    requester,
+    assignedWorker,
+    rejectionReason: '  Not applicable  ',
+    notes: [{ text: '  Checked the pipe  ', author: noteAuthor }],
+    statusHistory: [{ newStatus: 'Submitted', changedBy: requester }],
+  });
+
+  await request.validate();
+
+  assert.equal(request.title, 'Water leak');
+  assert.equal(request.location.floor, undefined);
+  assert.equal(request.location.room, undefined);
+  assert.equal(request.status, 'Submitted');
+  assert.equal(String(request.assignedWorker), String(assignedWorker));
+  assert.equal(request.rejectionReason, 'Not applicable');
+  assert.equal(request.notes[0].text, 'Checked the pipe');
+  assert.ok(request.notes[0].createdAt instanceof Date);
+  assert.equal(request.statusHistory[0].oldStatus, null);
+  assert.equal(request.statusHistory[0].newStatus, 'Submitted');
+  assert.ok(request.statusHistory[0].changedAt instanceof Date);
+
+  const invalid = new MaintenanceRequest({
+    requestId: 'REQ-2026-00012',
+    title: 'T'.repeat(101),
+    description: 'Water pipe leaking near the entrance',
+    category: CATEGORIES[0],
+    location: {
+      campusArea: 'Unknown area',
+      building: BUILDINGS[0],
+      floor: 'F'.repeat(11),
+      room: 'R'.repeat(21),
+    },
+    status: 'Unknown status',
+    requester,
+    notes: [{ text: '', author: noteAuthor }],
+    statusHistory: [{ newStatus: 'Unknown status', changedBy: requester }],
+  });
+
+  await assert.rejects(invalid.validate(), (error) => {
+    assert.ok(error.errors.title);
+    assert.ok(error.errors['location.campusArea']);
+    assert.ok(error.errors['location.floor']);
+    assert.ok(error.errors['location.room']);
+    assert.ok(error.errors.status);
+    assert.ok(error.errors['notes.0.text']);
+    assert.ok(error.errors['statusHistory.0.newStatus']);
     return true;
   });
 });
@@ -424,9 +617,10 @@ test('createRequest uploads photo, saves metadata, and omits storageKey from res
     user: { _id: 'user-123' },
     file: { originalname: 'leak.jpg', mimetype: 'image/jpeg', buffer: Buffer.from([0xff, 0xd8, 0xff]) },
     body: {
+      title: 'Leaking water pipe',
       description: 'Leaking water pipe beneath the sink',
       category: CATEGORIES[0],
-      location: { building: BUILDINGS[0], room: '204' },
+      location: { campusArea: CAMPUS_AREAS[0], building: BUILDINGS[0], room: '204' },
     },
   };
   const res = createMockRes();
@@ -478,9 +672,10 @@ test('createRequest returns 502/503 without saving request when photo storage fa
       user: { _id: 'user-123' },
       file: { originalname: 'leak.jpg', mimetype: 'image/jpeg', buffer: Buffer.from([0xff, 0xd8, 0xff]) },
       body: {
+        title: 'Leaking water pipe',
         description: 'Leaking water pipe beneath the sink',
         category: CATEGORIES[0],
-        location: { building: BUILDINGS[0] },
+        location: { campusArea: CAMPUS_AREAS[0], building: BUILDINGS[0] },
       },
     };
     const res = createMockRes();
@@ -528,9 +723,10 @@ test('createRequest cleans up uploaded photo if DB save fails', async () => {
     user: { _id: 'user-123' },
     file: { originalname: 'leak.jpg', mimetype: 'image/jpeg', buffer: Buffer.from([0xff, 0xd8, 0xff]) },
     body: {
+      title: 'Leaking water pipe',
       description: 'Leaking water pipe beneath the sink',
       category: CATEGORIES[0],
-      location: { building: BUILDINGS[0] },
+      location: { campusArea: CAMPUS_AREAS[0], building: BUILDINGS[0] },
     },
   };
   const res = createMockRes();
@@ -564,9 +760,10 @@ test('createRequest skips photo storage and sets photo to null when no file is a
   const req = {
     user: { _id: 'user-123' },
     body: {
+      title: 'Broken lecture hall chair',
       description: 'Broken chair in lecture hall 2',
       category: CATEGORIES[2],
-      location: { building: BUILDINGS[2] },
+      location: { campusArea: CAMPUS_AREAS[0], building: BUILDINGS[2] },
     },
   };
   const res = createMockRes();
@@ -601,9 +798,10 @@ test('createRequest maps unexpected storage errors to 502 and timeouts to 503 wi
     user: { _id: 'user-123' },
     file: { originalname: 'leak.jpg', mimetype: 'image/jpeg', buffer: Buffer.from([0xff, 0xd8, 0xff]) },
     body: {
+      title: 'Leaking water pipe',
       description: 'Leaking water pipe beneath the sink',
       category: CATEGORIES[0],
-      location: { building: BUILDINGS[0] },
+      location: { campusArea: CAMPUS_AREAS[0], building: BUILDINGS[0] },
     },
   };
   const res502 = createMockRes();
@@ -678,9 +876,10 @@ test('createRequest cleans up photo when generateId or DB ValidationError fails,
     user: { _id: 'user-123' },
     file: { originalname: 'leak.jpg', mimetype: 'image/jpeg', buffer: Buffer.from([0xff, 0xd8, 0xff]) },
     body: {
+      title: 'Leaking water pipe',
       description: 'Leaking water pipe beneath the sink',
       category: CATEGORIES[0],
-      location: { building: BUILDINGS[0] },
+      location: { campusArea: CAMPUS_AREAS[0], building: BUILDINGS[0] },
     },
   };
 
@@ -778,3 +977,8 @@ test('createRequest cleans up photo when generateId or DB ValidationError fails,
   assert.ok(postSaveError);
   assert.deepEqual(deletedAfterSave, []);
 });
+
+test.todo('GET /api/requests/mine filters to the requester and paginates newest-first results');
+test.todo('GET /api/requests/:id returns details only to the owning requester');
+test.todo('PATCH /api/requests/:id enforces owner and Submitted-only edit restrictions');
+test.todo('POST /api/requests/:id/cancel enforces owner and Submitted-only cancel restrictions');

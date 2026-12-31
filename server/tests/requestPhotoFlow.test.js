@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import express from 'express';
 import { createApp } from '../app.js';
-import { BUILDINGS, CATEGORIES, PHOTO_MAX_SIZE_BYTES } from '../constants.js';
+import { CAMPUS_AREAS, BUILDINGS, CATEGORIES, PHOTO_MAX_SIZE_BYTES } from '../constants.js';
 import { createRequestHandler } from '../controllers/requestController.js';
 import { createProtectMiddleware } from '../middleware/authMiddleware.js';
 import { uploadRequestPhotoMiddleware } from '../middleware/photoUploadMiddleware.js';
@@ -24,16 +24,24 @@ const GIF_SAMPLE = Buffer.from('GIF89afakegifcontent');
 const VALID_AUTH_HEADER = { Authorization: 'Bearer valid-student-jwt' };
 
 function createRequestForm({
+  title = 'Maintenance issue report',
   description = 'Leaking pipe under washroom sink',
   category = CATEGORIES[0],
+  campusArea = CAMPUS_AREAS[0],
   building = BUILDINGS[0],
+  floor,
   room = '204',
   photo,
 } = {}) {
   const form = new FormData();
+  form.append('title', title);
   form.append('description', description);
   form.append('category', category);
+  form.append('location[campusArea]', campusArea);
   form.append('location[building]', building);
+  if (floor !== undefined) {
+    form.append('location[floor]', floor);
+  }
   if (room !== undefined) {
     form.append('location[room]', room);
   }
@@ -162,9 +170,10 @@ test('Sprint 2 photo flow: creates a request without a photo (JSON and multipart
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
+        title: 'Broken desk chair',
         description: 'Broken desk chair in lecture room',
         category: CATEGORIES[2],
-        location: { building: BUILDINGS[1], room: '105' },
+        location: { campusArea: CAMPUS_AREAS[0], building: BUILDINGS[1], room: '105' },
       }),
     });
 
@@ -174,7 +183,11 @@ test('Sprint 2 photo flow: creates a request without a photo (JSON and multipart
     assert.equal(jsonBody.request.requestId, 'REQ-2026-00001');
     assert.equal(jsonBody.request.status, 'Submitted');
     assert.equal(jsonBody.request.photo, null);
-    assert.deepEqual(jsonBody.request.location, { building: BUILDINGS[1], room: '105' });
+    assert.deepEqual(jsonBody.request.location, {
+      campusArea: CAMPUS_AREAS[0],
+      building: BUILDINGS[1],
+      room: '105',
+    });
 
     // Multipart submission without a photo file
     const multipartRes = await fetch(`${baseUrl}/api/requests`, {
