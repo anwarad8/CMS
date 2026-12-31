@@ -980,5 +980,3 @@ test('createRequest cleans up photo when generateId or DB ValidationError fails,
 
 test.todo('GET /api/requests/mine filters to the requester and paginates newest-first results');
 test.todo('GET /api/requests/:id returns details only to the owning requester');
-test.todo('PATCH /api/requests/:id enforces owner and Submitted-only edit restrictions');
-test.todo('POST /api/requests/:id/cancel enforces owner and Submitted-only cancel restrictions');

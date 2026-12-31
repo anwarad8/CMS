@@ -52,3 +52,36 @@ export function createProtectMiddleware({
 }
 
 export const protect = createProtectMiddleware();
+
+/**
+ * Enforce role-based authorization after `protect` attaches `req.user`.
+ */
+export function authorizeRoles(...allowedRoles) {
+  return function requireRole(req, res, next) {
+    if (!req.user) {
+      return res.status(401).json({
+        success: false,
+        code: 'UNAUTHORIZED',
+        message: 'Not authorized, token missing',
+      });
+    }
+
+    if (req.user.isActive === false) {
+      return res.status(403).json({
+        success: false,
+        code: 'FORBIDDEN',
+        message: 'Your account has been deactivated. Contact an administrator.',
+      });
+    }
+
+    if (!allowedRoles.includes(req.user.role)) {
+      return res.status(403).json({
+        success: false,
+        code: 'FORBIDDEN',
+        message: 'You do not have permission for this action',
+      });
+    }
+
+    return next();
+  };
+}

@@ -63,3 +63,33 @@ export const ALLOWED_PHOTO_EXTENSIONS = ['.jpg', '.jpeg', '.png'];
 export const TITLE_MAX_LENGTH = 100;
 export const FLOOR_MAX_LENGTH = 10;
 export const ROOM_MAX_LENGTH = 20;
+
+export const REQUESTER_ROLES = ['student', 'staff'];
+export const REJECTION_REASON_MIN_LENGTH = 10;
+export const REJECTION_REASON_MAX_LENGTH = 500;
+
+export const TERMINAL_REQUEST_STATUSES = ['Completed', 'Rejected', 'Cancelled'];
+
+export const ALLOWED_STATUS_TRANSITIONS = {
+  Submitted: {
+    Cancelled: ['student', 'staff'],
+    Assigned: ['admin'],
+    Rejected: ['admin'],
+  },
+  Assigned: {
+    Assigned: ['admin'],
+    'In Progress': ['technician'],
+  },
+  'In Progress': {
+    Assigned: ['admin'],
+    Completed: ['technician'],
+  },
+  Completed: {},
+  Rejected: {},
+  Cancelled: {},
+};
+
+export const WORKER_ALLOWED_TRANSITIONS = {
+  Assigned: 'In Progress',
+  'In Progress': 'Completed',
+};
