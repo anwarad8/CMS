@@ -3,7 +3,7 @@ import test from 'node:test';
 import express from 'express';
 import multer from 'multer';
 import { createApp } from '../app.js';
-import { CATEGORIES, BUILDINGS } from '../constants.js';
+import { CAMPUS_AREAS, CATEGORIES, BUILDINGS } from '../constants.js';
 import { createProtectMiddleware } from '../middleware/authMiddleware.js';
 import { uploadRequestPhotoMiddleware } from '../middleware/photoUploadMiddleware.js';
 import { StorageError } from '../services/photoStorage.js';
@@ -107,9 +107,10 @@ test('HTTP routes: health check, protected request creation, and 401/400 handlin
         Authorization: 'Bearer valid-jwt',
       },
       body: JSON.stringify({
+        title: 'Leaking pipe by entrance',
         description: 'Water pipe leaking near the entrance',
         category: CATEGORIES[0],
-        location: { building: BUILDINGS[0], room: '102' },
+        location: { campusArea: CAMPUS_AREAS[0], building: BUILDINGS[0], room: '102' },
       }),
     });
     assert.equal(okRes.status, 201);
@@ -214,8 +215,10 @@ test('HTTP POST /api/requests supports multipart photo upload, multipart without
 
     // 4. Multipart without photo returns 201 and photo: null
     const noPhotoForm = new FormData();
+    noPhotoForm.append('title', 'Broken entrance light');
     noPhotoForm.append('description', 'Broken light bulb near main door');
     noPhotoForm.append('category', CATEGORIES[1]);
+    noPhotoForm.append('location[campusArea]', CAMPUS_AREAS[0]);
     noPhotoForm.append('location[building]', BUILDINGS[0]);
     const noPhotoRes = await fetch(`${srv.baseUrl}/api/requests`, {
       method: 'POST',
@@ -229,8 +232,10 @@ test('HTTP POST /api/requests supports multipart photo upload, multipart without
 
     // 5. Valid multipart with JPEG photo uploads once and returns sanitized photo metadata
     const validForm = new FormData();
+    validForm.append('title', 'Leaking pipe');
     validForm.append('description', 'Water pipe leaking near the entrance');
     validForm.append('category', CATEGORIES[0]);
+    validForm.append('location[campusArea]', CAMPUS_AREAS[0]);
     validForm.append('location[building]', BUILDINGS[0]);
     validForm.append('location[room]', '105');
     validForm.append('photo', new Blob([JPEG_BYTES], { type: 'image/jpeg' }), 'leak.jpg');
