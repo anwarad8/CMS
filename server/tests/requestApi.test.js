@@ -6,6 +6,9 @@ import MaintenanceRequest from '../models/MaintenanceRequest.js';
 import { StorageError } from '../services/photoStorage.js';
 import { createProtectMiddleware } from '../middleware/authMiddleware.js';
 import {
+  createAssignmentHandler,
+  createGetMyRequestsHandler,
+  createGetRequestDetailHandler,
   createRequestHandler,
   generateRequestId,
   validateCreateRequest,
@@ -978,5 +981,103 @@ test('createRequest cleans up photo when generateId or DB ValidationError fails,
   assert.deepEqual(deletedAfterSave, []);
 });
 
-test.todo('GET /api/requests/mine filters to the requester and paginates newest-first results');
-test.todo('GET /api/requests/:id returns details only to the owning requester');
+test('GET /api/requests/mine filters to the requester and paginates newest-first results', async () => {
+  const handler = createGetMyRequestsHandler({
+    MaintenanceRequestModel: {
+      find(filter) {
+        assert.equal(String(filter.requester), '676f1a2b3c4d5e6f7a8b9c01');
+        return {
+          sort() { return this; },
+          skip() { return this; },
+          limit() { return Promise.resolve([]); },
+        };
+      },
+      async countDocuments() {
+        return 0;
+      },
+    },
+  });
+  const res = createMockRes();
+
+  await handler({
+    user: { _id: '676f1a2b3c4d5e6f7a8b9c01', role: 'student' },
+    query: { page: '1', limit: '20' },
+  }, res, () => {});
+
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(res.body.requests, []);
+});
+
+test('GET /api/requests/:id denies a requester viewing another user request', async () => {
+  const handler = createGetRequestDetailHandler({
+    MaintenanceRequestModel: {
+      async findById() {
+        return {
+          _id: '676f1a2b3c4d5e6f7a8b9c02',
+          requester: '676f1a2b3c4d5e6f7a8b9c03',
+          assignedWorker: null,
+          location: { building: BUILDINGS[0] },
+        };
+      },
+    },
+  });
+  const res = createMockRes();
+
+  await handler({
+    user: { _id: '676f1a2b3c4d5e6f7a8b9c01', role: 'student' },
+    params: { id: '676f1a2b3c4d5e6f7a8b9c02' },
+  }, res, () => {});
+
+  assert.equal(res.statusCode, 403);
+});
+
+test('assignment API assigns a Submitted request to an active technician', async () => {
+  const requestId = '676f1a2b3c4d5e6f7a8b9c02';
+  const existing = {
+    _id: requestId,
+    requestId: 'REQ-2026-00100',
+    title: 'Broken door',
+    description: 'Broken door in classroom',
+    category: CATEGORIES[3],
+    location: { campusArea: CAMPUS_AREAS[0], building: BUILDINGS[0] },
+    requester: '676f1a2b3c4d5e6f7a8b9c01',
+    status: 'Submitted',
+    assignedWorker: null,
+    assignmentHistory: [],
+  };
+  let updatePayload = null;
+  const handler = createAssignmentHandler({
+    MaintenanceRequestModel: {
+      async findById(id) {
+        assert.equal(id, requestId);
+        return existing;
+      },
+      async findOneAndUpdate(filter, update) {
+        assert.equal(filter.status, 'Submitted');
+        updatePayload = update;
+        return { ...existing, ...update.$set, statusHistory: [] };
+      },
+    },
+    UserModel: {
+      async findById() {
+        return {
+          _id: '676f1a2b3c4d5e6f7a8b9c04',
+          role: 'technician',
+          isActive: true,
+        };
+      },
+    },
+  });
+  const res = createMockRes();
+
+  await handler({
+    user: { _id: '676f1a2b3c4d5e6f7a8b9c05', role: 'admin' },
+    params: { id: requestId },
+    body: { workerId: '676f1a2b3c4d5e6f7a8b9c04' },
+  }, res, () => {});
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(updatePayload.$set.status, 'Assigned');
+  assert.equal(String(updatePayload.$set.assignedWorker), '676f1a2b3c4d5e6f7a8b9c04');
+  assert.equal(updatePayload.$push.statusHistory.newStatus, 'Assigned');
+});

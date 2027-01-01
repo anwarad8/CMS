@@ -16,6 +16,7 @@ import {
 } from '../constants.js';
 import Counter from '../models/Counter.js';
 import MaintenanceRequest from '../models/MaintenanceRequest.js';
+import User from '../models/User.js';
 import {
   StorageError,
   deleteRequestPhoto,
@@ -809,6 +810,19 @@ export function formatRequest(doc) {
   };
 }
 
+export function formatMyRequest(doc) {
+  return {
+    id: String(doc._id),
+    requestId: doc.requestId,
+    title: doc.title,
+    category: doc.category,
+    building: doc.location?.building,
+    status: doc.status,
+    submittedAt: doc.createdAt,
+    createdAt: doc.createdAt,
+  };
+}
+
 async function uploadPhotoWithHandling(
   uploadPhoto,
   file,
@@ -1363,3 +1377,221 @@ export const updateRequest = updateRequestHandler();
 export const cancelRequest = cancelRequestHandler();
 export const rejectRequest = rejectRequestHandler();
 export const updateRequestStatus = updateRequestStatusHandler();
+
+export function createGetMyRequestsHandler({
+  MaintenanceRequestModel = MaintenanceRequest,
+  now = () => new Date(),
+} = {}) {
+  return async function getMyRequests(req, res, next) {
+    try {
+      const requesterId = requireActor(req, res, ['student', 'staff']);
+      if (!requesterId) {
+        return;
+      }
+
+      const page = Math.max(1, Number.parseInt(req.query?.page, 10) || 1);
+      const limit = Math.min(100, Math.max(1, Number.parseInt(req.query?.limit, 10) || 20));
+      const query = MaintenanceRequestModel.find({ requester: requesterId })
+        .sort({ createdAt: -1, _id: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit);
+      const docs = await query;
+      const total =
+        typeof MaintenanceRequestModel.countDocuments === 'function'
+          ? await MaintenanceRequestModel.countDocuments({ requester: requesterId })
+          : (docs || []).length;
+      const totalPages = Math.ceil(total / limit);
+
+      return res.status(200).json({
+        success: true,
+        requests: (docs || []).map(formatMyRequest),
+        pagination: {
+          page,
+          limit,
+          total,
+          totalPages,
+        },
+      });
+    } catch (error) {
+      return handleControllerError(error, res, next);
+    }
+  };
+}
+
+export function createGetRequestDetailHandler({
+  MaintenanceRequestModel = MaintenanceRequest,
+} = {}) {
+  return async function getRequestDetail(req, res, next) {
+    try {
+      const actorId = requireActor(req, res);
+      if (!actorId) {
+        return;
+      }
+
+      const existing = await loadRequestOrRespond(
+        MaintenanceRequestModel,
+        req.params?.id,
+        res
+      );
+      if (!existing) {
+        return;
+      }
+
+      const ownerId = getIdString(existing.requester);
+      const workerId = getIdString(existing.assignedWorker);
+      const role = req.user?.role;
+      if (role !== 'admin' && ownerId !== String(actorId) && workerId !== String(actorId)) {
+        return sendError(
+          res,
+          403,
+          'FORBIDDEN',
+          'You do not have permission to view this request'
+        );
+      }
+
+      await populateRequestDoc(existing);
+      return res.status(200).json({
+        success: true,
+        request: formatRequest(existing),
+      });
+    } catch (error) {
+      return handleControllerError(error, res, next);
+    }
+  };
+}
+
+export function createAssignmentHandler({
+  MaintenanceRequestModel = MaintenanceRequest,
+  UserModel = User,
+  reassign = false,
+  now = () => new Date(),
+} = {}) {
+  return async function assignRequest(req, res, next) {
+    try {
+      const actorId = requireActor(req, res, ['admin']);
+      if (!actorId) {
+        return;
+      }
+
+      const workerId =
+        req.body?.workerId ??
+        req.body?.assignedWorker ??
+        req.body?.technicianId;
+      if (!workerId) {
+        return sendError(res, 400, 'VALIDATION_ERROR', 'workerId is required');
+      }
+
+      const existing = await loadRequestOrRespond(
+        MaintenanceRequestModel,
+        req.params?.id,
+        res
+      );
+      if (!existing) {
+        return;
+      }
+
+      const allowedStatuses = reassign
+        ? ['Assigned', 'In Progress']
+        : ['Submitted'];
+      if (!allowedStatuses.includes(existing.status)) {
+        return sendError(
+          res,
+          409,
+          'INVALID_STATUS_TRANSITION',
+          reassign
+            ? 'Only Assigned or In Progress requests can be reassigned'
+            : 'Only Submitted requests can be assigned'
+        );
+      }
+
+      if (!reassign && getIdString(existing.assignedWorker)) {
+        return sendError(res, 409, 'INVALID_STATUS_TRANSITION', 'Request is already assigned');
+      }
+
+      const worker = await UserModel.findById(workerId);
+      if (!worker || worker.role !== 'technician' || worker.isActive === false) {
+        return sendError(
+          res,
+          400,
+          'INVALID_WORKER',
+          'workerId must reference an active maintenance worker'
+        );
+      }
+
+      const previousWorker = getIdString(existing.assignedWorker);
+      if (reassign && previousWorker === String(worker._id)) {
+        return sendError(
+          res,
+          409,
+          'INVALID_WORKER',
+          'A request cannot be reassigned to the same worker'
+        );
+      }
+
+      const changedAt = now();
+      const oldStatus = existing.status;
+      const assignmentHistory = (existing.assignmentHistory || []).map((entry) => {
+        const plainEntry = typeof entry.toObject === 'function'
+          ? entry.toObject()
+          : { ...entry };
+        return { ...plainEntry, isCurrent: false };
+      });
+      assignmentHistory.push({
+        previousWorker: previousWorker ? existing.assignedWorker : null,
+        worker: worker._id,
+        assignedBy: actorId,
+        assignedAt: changedAt,
+        isCurrent: true,
+      });
+
+      const updated = await MaintenanceRequestModel.findOneAndUpdate(
+        {
+          _id: req.params.id,
+          status: existing.status,
+          ...(reassign ? { assignedWorker: existing.assignedWorker } : {}),
+        },
+        {
+          $set: {
+            assignedWorker: worker._id,
+            status: 'Assigned',
+            assignmentHistory,
+          },
+          $push: {
+            statusHistory: {
+              oldStatus,
+              newStatus: 'Assigned',
+              changedBy: actorId,
+              changedAt,
+            },
+          },
+        },
+        { new: true, runValidators: true }
+      );
+
+      if (!updated) {
+        return sendError(
+          res,
+          409,
+          'CONCURRENT_UPDATE',
+          'The request changed before it could be assigned'
+        );
+      }
+
+      await populateRequestDoc(updated);
+      return res.status(200).json({
+        success: true,
+        message: reassign
+          ? 'Request reassigned successfully'
+          : 'Request assigned successfully',
+        request: formatRequest(updated),
+      });
+    } catch (error) {
+      return handleControllerError(error, res, next);
+    }
+  };
+}
+
+export const getMyRequests = createGetMyRequestsHandler();
+export const getRequestDetail = createGetRequestDetailHandler();
+export const assignRequest = createAssignmentHandler();
+export const reassignRequest = createAssignmentHandler({ reassign: true });

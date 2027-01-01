@@ -3,7 +3,11 @@ import { REQUESTER_ROLES } from '../constants.js';
 import {
   cancelRequest,
   createRequest,
+  assignRequest,
+  getMyRequests,
+  getRequestDetail,
   rejectRequest,
+  reassignRequest,
   updateRequest,
   updateRequestStatus,
 } from '../controllers/requestController.js';
@@ -42,6 +46,12 @@ export function createRequestRouter({
     authorizeRoles('technician'),
     updateStatusHandler
   );
+  router.get('/mine', protectMiddleware, getMyRequests);
+  router.get('/:id', protectMiddleware, getRequestDetail);
+  router.post('/:id/assign', protectMiddleware, authorizeRoles('admin'), assignRequest);
+  router.patch('/:id/assign', protectMiddleware, authorizeRoles('admin'), assignRequest);
+  router.post('/:id/reassign', protectMiddleware, authorizeRoles('admin'), reassignRequest);
+  router.patch('/:id/reassign', protectMiddleware, authorizeRoles('admin'), reassignRequest);
 
   return router;
 }
