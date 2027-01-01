@@ -2,16 +2,22 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import PageHeader from '../components/PageHeader.jsx';
 import { CancelRequestDialog } from '../components/request/CancelRequestDialog';
+import { MockModeBanner } from '../components/request/MockModeBanner';
+import { ProtectedRequestPhoto } from '../components/request/ProtectedRequestPhoto';
+import { RequestStatusBadge } from '../components/request/RequestStatusBadge';
 import { Button } from '../components/ui/Button';
 import { FormError } from '../components/ui/FormError';
 import { cancelMyRequest, getMyRequest } from '../api/requestsApi';
-import { getErrorMessage } from '../api/errorUtils';
+import { getErrorMessage, getErrorStatus } from '../api/errorUtils';
+import { formatDateTime } from '../utils/formatters';
 
 export default function RequestDetailPage() {
   const { id } = useParams();
   const [request, setRequest] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [errorStatus, setErrorStatus] = useState(null);
+  const [reloadTick, setReloadTick] = useState(0);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [cancelLoading, setCancelLoading] = useState(false);
   const [cancelError, setCancelError] = useState('');
@@ -23,9 +29,17 @@ export default function RequestDetailPage() {
     async function loadRequest() {
       try {
         const result = await getMyRequest(id);
-        if (active) setRequest(result);
+        if (active) {
+          setRequest(result);
+          setError('');
+          setErrorStatus(null);
+        }
       } catch (loadError) {
-        if (active) setError(getErrorMessage(loadError));
+        if (active) {
+          setRequest(null);
+          setError(getErrorMessage(loadError));
+          setErrorStatus(getErrorStatus(loadError));
+        }
       } finally {
         if (active) setLoading(false);
       }
@@ -35,7 +49,14 @@ export default function RequestDetailPage() {
     return () => {
       active = false;
     };
-  }, [id]);
+  }, [id, reloadTick]);
+
+  function triggerReload() {
+    setLoading(true);
+    setError('');
+    setErrorStatus(null);
+    setReloadTick((n) => n + 1);
+  }
 
   async function handleCancel() {
     setCancelLoading(true);
@@ -51,74 +72,269 @@ export default function RequestDetailPage() {
     }
   }
 
+  const mockBanner = (
+    <MockModeBanner
+      feature="details"
+      label="Using mock request details (switch VITE_USE_MOCK_DETAILS=false once S2-03 & GET /:id/photo are ready)."
+      onScenarioChange={triggerReload}
+    />
+  );
+
   if (loading) {
     return (
-      <section role="status" aria-live="polite" className="rounded-xl border border-slate-200 bg-white p-8 text-sm text-slate-600">
-        Loading request...
-      </section>
+      <>
+        <PageHeader title="Request Details" />
+        {mockBanner}
+        <section
+          role="status"
+          aria-live="polite"
+          className="rounded-xl border border-slate-200 bg-white p-8 text-sm text-muted shadow-sm"
+        >
+          Loading request details...
+        </section>
+      </>
     );
   }
 
-  if (error) {
+  if (error || !request) {
+    const isNotFound = errorStatus === 404;
+    const isUnauthorized = errorStatus === 401 || errorStatus === 403;
+
     return (
       <section className="space-y-4">
-        <PageHeader title="Request Details" />
-        <FormError message={error} />
-        <Link to="/my-requests" className="btn-secondary">Back to my requests</Link>
+        <PageHeader title={isNotFound ? 'Request Not Found' : 'Request Details'} />
+        {mockBanner}
+        <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
+          <FormError
+            message={
+              isNotFound
+                ? 'We could not find that maintenance request. It may not exist or may belong to another account.'
+                : error || 'Request could not be loaded.'
+            }
+          />
+          <div className="flex flex-wrap gap-3">
+            <Link to="/my-requests" className="btn-secondary">
+              Back to my requests
+            </Link>
+            {!isNotFound && !isUnauthorized && (
+              <Button type="button" variant="secondary" onClick={triggerReload}>
+                Try again
+              </Button>
+            )}
+            {isUnauthorized && (
+              <Link to="/login" className="btn-primary">
+                Go to login
+              </Link>
+            )}
+          </div>
+        </div>
       </section>
     );
   }
 
   const isSubmitted = request.status === 'Submitted';
   const location = request.location ?? {};
+  const hasNotes = Array.isArray(request.notes) && request.notes.length > 0;
+  const hasHistory = Array.isArray(request.statusHistory) && request.statusHistory.length > 0;
 
   return (
     <>
       <PageHeader
         title={request.requestId || 'Request Details'}
-        action={<Link to="/my-requests" className="btn-secondary">Back to my requests</Link>}
+        action={
+          <Link to="/my-requests" className="btn-secondary">
+            Back to my requests
+          </Link>
+        }
       />
 
-      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <p className="text-sm text-slate-500">Status</p>
-            <p className="mt-1 font-semibold text-slate-900">{request.status}</p>
-          </div>
-          {isSubmitted && (
+      {mockBanner}
+
+      <div className="space-y-6">
+        <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 pb-5">
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <RequestStatusBadge status={request.status} />
+                {request.createdAt && (
+                  <span className="text-xs text-muted">
+                    Submitted {formatDateTime(request.createdAt)}
+                  </span>
+                )}
+              </div>
+              <h2 className="text-lg font-bold text-ink sm:text-xl">
+                {request.title || 'Untitled request'}
+              </h2>
+            </div>
+
+            {/* Action slot for requester edit/cancel controls (Anwar — S2-07) */}
             <div className="flex flex-wrap gap-3">
-              <Link to={`/my-requests/${id}/edit`} className="btn-secondary">Edit request</Link>
-              <Button variant="danger" onClick={() => setDialogOpen(true)}>Cancel request</Button>
+              {isSubmitted && (
+                <>
+                  <Link to={`/my-requests/${id}/edit`} className="btn-secondary">
+                    Edit request
+                  </Link>
+                  <Button
+                    type="button"
+                    variant="danger"
+                    onClick={() => {
+                      setCancelError('');
+                      setDialogOpen(true);
+                    }}
+                  >
+                    Cancel request
+                  </Button>
+                </>
+              )}
+            </div>
+          </div>
+
+          <dl className="mt-6 grid gap-5 sm:grid-cols-2">
+            <div>
+              <dt className="text-xs font-medium uppercase tracking-wide text-muted">
+                Category
+              </dt>
+              <dd className="mt-1 text-sm font-medium text-ink">{request.category}</dd>
+            </div>
+            <div>
+              <dt className="text-xs font-medium uppercase tracking-wide text-muted">
+                Campus area
+              </dt>
+              <dd className="mt-1 text-sm font-medium text-ink">
+                {location.campusArea || 'Not specified'}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs font-medium uppercase tracking-wide text-muted">
+                Building / Block
+              </dt>
+              <dd className="mt-1 text-sm font-medium text-ink">
+                {location.building || 'Not specified'}
+              </dd>
+            </div>
+            {(location.floor || location.room) && (
+              <div>
+                <dt className="text-xs font-medium uppercase tracking-wide text-muted">
+                  Floor &amp; Room
+                </dt>
+                <dd className="mt-1 text-sm font-medium text-ink">
+                  {[
+                    location.floor ? `Floor ${location.floor}` : null,
+                    location.room || null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </dd>
+              </div>
+            )}
+            <div className="sm:col-span-2">
+              <dt className="text-xs font-medium uppercase tracking-wide text-muted">
+                Description
+              </dt>
+              <dd className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed text-ink">
+                {request.description}
+              </dd>
+            </div>
+
+            {request.assignedWorker?.name && (
+              <div>
+                <dt className="text-xs font-medium uppercase tracking-wide text-muted">
+                  Assigned maintenance worker
+                </dt>
+                <dd className="mt-1 text-sm font-semibold text-ink">
+                  {request.assignedWorker.name}
+                </dd>
+              </div>
+            )}
+
+            {request.updatedAt && request.updatedAt !== request.createdAt && (
+              <div>
+                <dt className="text-xs font-medium uppercase tracking-wide text-muted">
+                  Last updated
+                </dt>
+                <dd className="mt-1 text-sm text-ink">
+                  {formatDateTime(request.updatedAt)}
+                </dd>
+              </div>
+            )}
+          </dl>
+
+          {request.rejectionReason && (
+            <div
+              role="alert"
+              className="mt-6 rounded-lg border border-red-200 bg-red-50 p-4"
+            >
+              <p className="text-sm font-semibold text-red-800">Rejection reason</p>
+              <p className="mt-1 whitespace-pre-wrap text-sm text-red-700">
+                {request.rejectionReason}
+              </p>
             </div>
           )}
-        </div>
 
-        <dl className="mt-6 grid gap-5 sm:grid-cols-2">
-          <div><dt className="text-sm text-slate-500">Title</dt><dd className="mt-1 font-medium">{request.title || 'Untitled request'}</dd></div>
-          <div><dt className="text-sm text-slate-500">Category</dt><dd className="mt-1">{request.category}</dd></div>
-          <div className="sm:col-span-2"><dt className="text-sm text-slate-500">Description</dt><dd className="mt-1 whitespace-pre-wrap">{request.description}</dd></div>
-          <div><dt className="text-sm text-slate-500">Campus area</dt><dd className="mt-1">{location.campusArea}</dd></div>
-          <div><dt className="text-sm text-slate-500">Building</dt><dd className="mt-1">{location.building}</dd></div>
-          {location.floor && <div><dt className="text-sm text-slate-500">Floor</dt><dd className="mt-1">{location.floor}</dd></div>}
-          {location.room && <div><dt className="text-sm text-slate-500">Room</dt><dd className="mt-1">{location.room}</dd></div>}
-        </dl>
+          <ProtectedRequestPhoto requestId={request.id} photo={request.photo} />
+        </section>
 
-        {request.rejectionReason && (
-          <div className="mt-6 rounded-lg border border-red-200 bg-red-50 p-4">
-            <p className="text-sm font-semibold text-red-800">Rejection reason</p>
-            <p className="mt-1 text-sm text-red-700">{request.rejectionReason}</p>
-          </div>
+        {hasNotes && (
+          <section
+            aria-labelledby="request-notes-heading"
+            className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6"
+          >
+            <h2 id="request-notes-heading" className="text-base font-bold text-ink">
+              Worker progress notes
+            </h2>
+            <ul className="mt-4 space-y-3">
+              {request.notes.map((note, index) => (
+                <li
+                  key={note.id || index}
+                  className="rounded-lg border border-line bg-surface p-4"
+                >
+                  <p className="whitespace-pre-wrap text-sm text-ink">{note.text}</p>
+                  <p className="mt-2 text-xs text-muted">
+                    {note.author?.name ? `By ${note.author.name}` : 'Maintenance staff'}
+                    {note.createdAt ? ` · ${formatDateTime(note.createdAt)}` : ''}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
 
-        {request.photo?.url && (
-          <div className="mt-6">
-            <p className="text-sm text-slate-500">Photo</p>
-            <a href={request.photo.url} target="_blank" rel="noreferrer" className="mt-1 inline-block font-medium text-brand underline">
-              View attached photo
-            </a>
-          </div>
+        {hasHistory && (
+          <section
+            aria-labelledby="request-history-heading"
+            className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6"
+          >
+            <h2 id="request-history-heading" className="text-base font-bold text-ink">
+              Status history
+            </h2>
+            <ol className="mt-4 space-y-3">
+              {request.statusHistory.map((entry, index) => (
+                <li
+                  key={`${entry.newStatus}-${entry.changedAt || index}`}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 px-4 py-3 text-sm"
+                >
+                  <div className="space-y-0.5">
+                    <p className="font-medium text-ink">
+                      {entry.oldStatus ? `${entry.oldStatus} → ${entry.newStatus}` : entry.newStatus}
+                    </p>
+                    {entry.changedBy?.name && (
+                      <p className="text-xs text-muted">
+                        Updated by {entry.changedBy.name}
+                        {entry.changedBy.role ? ` (${entry.changedBy.role})` : ''}
+                      </p>
+                    )}
+                  </div>
+                  {entry.changedAt && (
+                    <span className="text-xs text-muted">
+                      {formatDateTime(entry.changedAt)}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ol>
+          </section>
         )}
-      </section>
+      </div>
 
       <CancelRequestDialog
         open={dialogOpen}

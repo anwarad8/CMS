@@ -24,6 +24,26 @@ export const REQUEST_FIELD_LABELS = {
 /** Order in which fields appear on the form (used to order the summary). */
 export const REQUEST_FIELD_ORDER = Object.keys(REQUEST_FIELD_LABELS);
 
+const ALLOWED_PHOTO_TYPES = new Set(['image/jpeg', 'image/png']);
+const ALLOWED_PHOTO_EXTENSIONS = ['.jpg', '.jpeg', '.png'];
+
+function extractFileList(files) {
+  if (!files) return [];
+  if (Array.isArray(files)) return files;
+  if (typeof FileList !== 'undefined' && files instanceof FileList) {
+    return Array.from(files);
+  }
+  if (typeof files.length === 'number') {
+    return Array.from(files);
+  }
+  return null;
+}
+
+function hasAllowedExtension(name = '') {
+  const lower = String(name).trim().toLowerCase();
+  return ALLOWED_PHOTO_EXTENSIONS.some((ext) => lower.endsWith(ext));
+}
+
 export const requestFormSchema = z
   .object({
     title: z
@@ -59,21 +79,63 @@ export const requestFormSchema = z
       .refine((value) => Boolean(findBuilding(value)), 'Building is required. Please select one.'),
     floor: z.string().trim().max(10, 'Floor must be 10 characters or fewer'),
     room: z.string().trim().max(20, 'Room or dorm number must be 20 characters or fewer'),
-    photo: z.custom(
-      (files) => {
-        if (!files || files.length === 0) return true;
-        if (typeof FileList === 'undefined' || !(files instanceof FileList) || files.length !== 1) {
-          return false;
+    photo: z
+      .any()
+      .optional()
+      .superRefine((files, ctx) => {
+        const list = extractFileList(files);
+        if (list === null) {
+          ctx.addIssue({
+            code: 'custom',
+            message: 'Choose one JPEG or PNG image up to 5 MB.',
+          });
+          return;
         }
 
-        const file = files[0];
-        return (
-          ['image/jpeg', 'image/png'].includes(file.type) &&
-          file.size <= PHOTO_MAX_SIZE_BYTES
-        );
-      },
-      { message: 'Choose one JPEG or PNG image up to 5 MB.' }
-    ).optional(),
+        if (list.length === 0) return;
+
+        if (list.length > 1) {
+          ctx.addIssue({
+            code: 'custom',
+            message: 'Only one photo may be attached.',
+          });
+          return;
+        }
+
+        const file = list[0];
+        if (!file || typeof file.size !== 'number') {
+          ctx.addIssue({
+            code: 'custom',
+            message: 'Photo must be a JPEG or PNG image.',
+          });
+          return;
+        }
+
+        if (file.size === 0) {
+          ctx.addIssue({
+            code: 'custom',
+            message: 'Photo file cannot be empty.',
+          });
+          return;
+        }
+
+        const validMime = ALLOWED_PHOTO_TYPES.has(String(file.type || '').toLowerCase());
+        const validExt = !file.name || hasAllowedExtension(file.name);
+        if (!validMime || !validExt) {
+          ctx.addIssue({
+            code: 'custom',
+            message: 'Photo must be a JPEG or PNG image.',
+          });
+          return;
+        }
+
+        if (file.size > PHOTO_MAX_SIZE_BYTES) {
+          ctx.addIssue({
+            code: 'custom',
+            message: 'Photo must be 5 MB or smaller.',
+          });
+        }
+      }),
   })
   .superRefine((data, ctx) => {
     const building = findBuilding(data.building);

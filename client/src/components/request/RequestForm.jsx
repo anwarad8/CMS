@@ -6,6 +6,7 @@ import { FormError } from '../ui/FormError';
 import { Input } from '../ui/Input';
 import { Select } from '../ui/Select';
 import { Textarea } from '../ui/Textarea';
+import { PhotoUploadField } from './PhotoUploadField';
 import { applyServerFormErrors } from '../../api/errorUtils';
 import {
   CAMPUS_AREAS,
@@ -31,13 +32,14 @@ function joinFieldNames(fields) {
 }
 
 const REQUEST_SERVER_FIELD_ALIASES = {
+  'location.campusArea': 'campusArea',
   'location.building': 'building',
   'location.floor': 'floor',
   'location.room': 'room',
 };
 
 /**
- * New request form (SRS Figure 3.9, FR7, FR8, FR10, NFR-2.5).
+ * New request form (SRS Figure 3.9, FR7, FR8, FR9, FR10, NFR-2.5).
  * Valid data is submitted by the parent through `onValidSubmit(values)`.
  */
 export function RequestForm({
@@ -71,6 +73,7 @@ export function RequestForm({
   const campusArea = useWatch({ control, name: 'campusArea' });
   const building = useWatch({ control, name: 'building' });
   const description = useWatch({ control, name: 'description' }) ?? '';
+  const photo = useWatch({ control, name: 'photo' });
 
   const isDormitory = isDormitoryBuilding(building);
   const buildingOptions = getBuildingsForArea(campusArea).map((item) => item.name);
@@ -86,6 +89,10 @@ export function RequestForm({
       if (isSubmitted) trigger(['floor', 'room']);
     },
   });
+
+  function handlePhotoChange(files) {
+    setValue('photo', files, { shouldValidate: true, shouldTouch: true, shouldDirty: true });
+  }
 
   async function onValid(values) {
     setSummaryMessage('');
@@ -148,16 +155,15 @@ export function RequestForm({
             {...register('description')}
           />
 
-          <Input
+          <PhotoUploadField
+            name="photo"
             label="Photo"
-            type="file"
-            accept="image/jpeg,image/png"
-            helperText={
-              photoHelperText ??
-              'Optional. Choose one JPEG or PNG image up to 5 MB. Avoid faces and private belongings.'
-            }
+            helperText={photoHelperText}
             error={errors.photo?.message}
-            {...register('photo')}
+            value={photo}
+            disabled={isSubmitting}
+            onChangeFiles={handlePhotoChange}
+            onBlur={() => trigger('photo')}
           />
 
           <div className="grid gap-5 sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2">
@@ -220,7 +226,13 @@ export function RequestForm({
           </p>
 
           <div className="flex flex-col-reverse gap-3 pt-2 lg:flex-row">
-            <Button variant="secondary" onClick={onCancel} className="lg:flex-1">
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={isSubmitting}
+              onClick={onCancel}
+              className="lg:flex-1"
+            >
               {cancelLabel}
             </Button>
             <Button
