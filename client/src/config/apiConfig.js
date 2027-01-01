@@ -1,13 +1,11 @@
 /**
- * Centralized feature-level API switches (upload, list, details).
+ * Centralized feature-level API switches.
  *
- * Each Sprint 2 feature can be moved from mock -> real independently by setting
- * its environment variable in `client/.env.development`:
- *   - VITE_USE_MOCK_UPLOAD=true|false
- *   - VITE_USE_MOCK_LIST=true|false
- *   - VITE_USE_MOCK_DETAILS=true|false
+ * Each Sprint 2 / Sprint 3 feature can be moved from mock -> real independently
+ * in `client/.env.development`.
  *
- * If a per-feature variable is omitted, it falls back to VITE_USE_MOCK.
+ * SECURITY RULE: Mocks are strictly restricted to development (`import.meta.env.DEV`).
+ * In production builds (`vite build`), `isMockEnabled()` ALWAYS returns `false`.
  */
 
 function parseBooleanFlag(value, fallback) {
@@ -16,15 +14,23 @@ function parseBooleanFlag(value, fallback) {
   return fallback;
 }
 
-const globalMockDefault = import.meta.env?.VITE_USE_MOCK === 'true';
+const isDevRuntime = Boolean(import.meta.env?.DEV);
+const globalMockDefault = isDevRuntime && import.meta.env?.VITE_USE_MOCK === 'true';
 
 export const API_MOCK_FLAGS = {
-  upload: parseBooleanFlag(import.meta.env?.VITE_USE_MOCK_UPLOAD, globalMockDefault),
-  list: parseBooleanFlag(import.meta.env?.VITE_USE_MOCK_LIST, globalMockDefault),
-  details: parseBooleanFlag(import.meta.env?.VITE_USE_MOCK_DETAILS, globalMockDefault),
+  upload: isDevRuntime && parseBooleanFlag(import.meta.env?.VITE_USE_MOCK_UPLOAD, globalMockDefault),
+  list: isDevRuntime && parseBooleanFlag(import.meta.env?.VITE_USE_MOCK_LIST, globalMockDefault),
+  details: isDevRuntime && parseBooleanFlag(import.meta.env?.VITE_USE_MOCK_DETAILS, globalMockDefault),
+  adminRequests:
+    isDevRuntime &&
+    parseBooleanFlag(import.meta.env?.VITE_USE_MOCK_ADMIN_REQUESTS, globalMockDefault),
+  workerRequests:
+    isDevRuntime &&
+    parseBooleanFlag(import.meta.env?.VITE_USE_MOCK_WORKER_REQUESTS, globalMockDefault),
 };
 
 export function isMockEnabled(feature) {
+  if (!isDevRuntime) return false;
   return Boolean(API_MOCK_FLAGS[feature]);
 }
 
@@ -37,6 +43,8 @@ const mockScenarioState = {
   upload: 'normal',
   list: 'normal',
   details: 'normal',
+  adminRequests: 'normal',
+  workerRequests: 'normal',
 };
 
 export const MOCK_SCENARIOS = {
@@ -59,15 +67,29 @@ export const MOCK_SCENARIOS = {
     { value: 'unauthorized', label: 'Unauthorized (403)' },
     { value: 'server-error', label: 'Server error (500)' },
   ],
+  adminRequests: [
+    { value: 'normal', label: 'Normal (all requests)' },
+    { value: 'empty', label: 'Empty queue (0 requests)' },
+    { value: 'loading', label: 'Slow loading' },
+    { value: 'server-error', label: 'Server error (500)' },
+    { value: 'unauthorized', label: 'Forbidden (403)' },
+  ],
+  workerRequests: [
+    { value: 'normal', label: 'Normal (assigned jobs)' },
+    { value: 'empty', label: 'No assigned jobs' },
+    { value: 'loading', label: 'Slow loading' },
+    { value: 'server-error', label: 'Server error (500)' },
+    { value: 'unauthorized', label: 'Forbidden (403)' },
+  ],
 };
 
 export function getMockScenario(feature) {
-  if (!import.meta.env?.DEV) return 'normal';
+  if (!isDevRuntime) return 'normal';
   return mockScenarioState[feature] || 'normal';
 }
 
 export function setMockScenario(feature, scenario) {
-  if (!import.meta.env?.DEV) return;
+  if (!isDevRuntime) return;
   if (Object.prototype.hasOwnProperty.call(mockScenarioState, feature)) {
     mockScenarioState[feature] = scenario || 'normal';
   }

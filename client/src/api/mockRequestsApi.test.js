@@ -70,3 +70,32 @@ test('mock scenarios trigger empty, server error, unauthorized, and not-found st
   scenario = 'not-found';
   await assert.rejects(api.getMyRequest('676f1a2b3c4d5e6f7a8b9c14'), (err) => err?.response?.status === 404);
 });
+
+test('Sprint 3 admin list returns all requests and worker list returns only assigned active jobs', async () => {
+  let scenario = 'normal';
+  const api = createMockRequestsApi({
+    getScenario: () => scenario,
+    delayMs: 0,
+    slowDelayMs: 0,
+  });
+
+  const adminList = await api.listAdminRequests();
+  assert.ok(adminList.requests.length >= 4);
+
+  const workerList = await api.listWorkerAssignedRequests({ workerId: 'mock-technician-1' });
+  assert.ok(workerList.requests.length >= 1);
+  for (const job of workerList.requests) {
+    assert.ok(['Assigned', 'In Progress'].includes(job.status));
+  }
+
+  const otherWorkerList = await api.listWorkerAssignedRequests({ workerId: 'someone-else' });
+  assert.deepEqual(otherWorkerList.requests, []);
+
+  scenario = 'empty';
+  assert.deepEqual((await api.listAdminRequests()).requests, []);
+  assert.deepEqual((await api.listWorkerAssignedRequests()).requests, []);
+
+  scenario = 'unauthorized';
+  await assert.rejects(api.listAdminRequests(), (err) => err?.response?.status === 403);
+  await assert.rejects(api.listWorkerAssignedRequests(), (err) => err?.response?.status === 403);
+});

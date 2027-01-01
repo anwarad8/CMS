@@ -9,11 +9,12 @@ function wait(ms) {
 /**
  * Derive a deterministic role from the email for testing role-based redirects.
  * @param {string} email
- * @returns {'admin' | 'technician' | 'student'}
+ * @returns {'admin' | 'technician' | 'staff' | 'student'}
  */
 function inferMockLoginRole(email) {
   if (email.includes('admin')) return 'admin';
   if (email.includes('tech')) return 'technician';
+  if (email.includes('staff')) return 'staff';
   return 'student';
 }
 
@@ -87,6 +88,21 @@ export const mockAuthApi = {
         response: {
           status: 500,
           data: { message: 'Internal server error. Please try again later.' },
+        },
+      };
+    }
+
+    if (
+      normalizedEmail.includes('inactive') ||
+      normalizedEmail.includes('deactivated')
+    ) {
+      throw {
+        response: {
+          status: 403,
+          data: {
+            code: 'ACCOUNT_DEACTIVATED',
+            message: 'Your account has been deactivated. Contact an administrator.',
+          },
         },
       };
     }

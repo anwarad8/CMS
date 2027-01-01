@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import ComingSoon from '../components/ComingSoon.jsx';
 import PageHeader from '../components/PageHeader.jsx';
 import { CancelRequestDialog } from '../components/request/CancelRequestDialog';
 import { MockModeBanner } from '../components/request/MockModeBanner';
@@ -9,10 +10,21 @@ import { Button } from '../components/ui/Button';
 import { FormError } from '../components/ui/FormError';
 import { cancelMyRequest, getMyRequest } from '../api/requestsApi';
 import { getErrorMessage, getErrorStatus } from '../api/errorUtils';
+import { useAuth } from '../context/AuthContext';
 import { formatDateTime } from '../utils/formatters';
 
 export default function RequestDetailPage() {
   const { id } = useParams();
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'admin';
+  const isTechnician = user?.role === 'technician';
+  const isRequester = user?.role === 'student' || user?.role === 'staff';
+  const backPath = isAdmin ? '/admin' : isTechnician ? '/technician' : '/my-requests';
+  const backLabel = isAdmin
+    ? 'Back to all requests'
+    : isTechnician
+      ? 'Back to assigned jobs'
+      : 'Back to my requests';
   const [request, setRequest] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -113,8 +125,8 @@ export default function RequestDetailPage() {
             }
           />
           <div className="flex flex-wrap gap-3">
-            <Link to="/my-requests" className="btn-secondary">
-              Back to my requests
+            <Link to={backPath} className="btn-secondary">
+              {backLabel}
             </Link>
             {!isNotFound && !isUnauthorized && (
               <Button type="button" variant="secondary" onClick={triggerReload}>
@@ -142,8 +154,8 @@ export default function RequestDetailPage() {
       <PageHeader
         title={request.requestId || 'Request Details'}
         action={
-          <Link to="/my-requests" className="btn-secondary">
-            Back to my requests
+          <Link to={backPath} className="btn-secondary">
+            {backLabel}
           </Link>
         }
       />
@@ -167,9 +179,9 @@ export default function RequestDetailPage() {
               </h2>
             </div>
 
-            {/* Action slot for requester edit/cancel controls (Anwar — S2-07) */}
+            {/* Action slot for requester (S2-07) or admin/worker task controls (S3-07) */}
             <div className="flex flex-wrap gap-3">
-              {isSubmitted && (
+              {isRequester && isSubmitted && (
                 <>
                   <Link to={`/my-requests/${id}/edit`} className="btn-secondary">
                     Edit request
@@ -273,6 +285,19 @@ export default function RequestDetailPage() {
 
           <ProtectedRequestPhoto requestId={request.id} photo={request.photo} />
         </section>
+
+        {isAdmin && (
+          <ComingSoon task="S3-07">
+            Administrator assignment, reassignment, and rejection controls will appear here.
+          </ComingSoon>
+        )}
+
+        {isTechnician && (
+          <ComingSoon task="S3-07">
+            Worker status updates (Assigned &rarr; In Progress &rarr; Completed) and progress
+            notes will appear here.
+          </ComingSoon>
+        )}
 
         {hasNotes && (
           <section

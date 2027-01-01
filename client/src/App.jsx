@@ -4,22 +4,19 @@ import Layout from './components/Layout.jsx';
 import { GuestRoute } from './components/GuestRoute';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { AuthProvider } from './context/AuthContext';
+import AdminDashboardPage from './pages/AdminDashboardPage.jsx';
 import { Dashboard } from './pages/Dashboard';
+import EditRequestPage from './pages/EditRequestPage.jsx';
 import Home from './pages/Home.jsx';
 import { Login } from './pages/Login';
 import MyRequests from './pages/MyRequests.jsx';
 import NotFound from './pages/NotFound.jsx';
 import { Register } from './pages/Register';
-import EditRequestPage from './pages/EditRequestPage.jsx';
 import RequestDetailPage from './pages/RequestDetailPage.jsx';
 import RequestPage from './pages/RequestPage.jsx';
+import TaskPlaceholderPage from './pages/TaskPlaceholderPage.jsx';
+import TechnicianDashboardPage from './pages/TechnicianDashboardPage.jsx';
 
-/*
- * Merged routes: Dani's auth routes (PR #1) plus the T-04 page frame.
- * BrowserRouter lives here only (main.jsx renders <App /> directly).
- * Pages that use the T-04 Layout (navbar) are student/staff only, as in the
- * SRS mock-ups (Figures 3.9 and 3.10).
- */
 export default function App() {
   return (
     <BrowserRouter>
@@ -46,7 +43,6 @@ export default function App() {
               </GuestRoute>
             }
           />
-          {/* T-04 navbar and SRS Figure 3.8 use /log-in; keep it working. */}
           <Route path="/log-in" element={<Navigate to="/login" replace />} />
           <Route
             path="/register"
@@ -65,23 +61,8 @@ export default function App() {
               </ProtectedRoute>
             }
           />
-          <Route
-            path="/technician"
-            element={
-              <ProtectedRoute allowedRoles={['technician']}>
-                <Dashboard />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/admin"
-            element={
-              <ProtectedRoute allowedRoles={['admin']}>
-                <Dashboard />
-              </ProtectedRoute>
-            }
-          />
 
+          {/* Requester routes (student, staff) */}
           <Route
             element={
               <ProtectedRoute allowedRoles={['student', 'staff']}>
@@ -93,6 +74,54 @@ export default function App() {
             <Route path="/my-requests" element={<MyRequests />} />
             <Route path="/my-requests/:id" element={<RequestDetailPage />} />
             <Route path="/my-requests/:id/edit" element={<EditRequestPage />} />
+          </Route>
+
+          {/* Administrator routes */}
+          <Route
+            element={
+              <ProtectedRoute allowedRoles={['admin']}>
+                <Layout />
+              </ProtectedRoute>
+            }
+          >
+            <Route path="/admin" element={<AdminDashboardPage />} />
+            <Route path="/admin/requests/:id" element={<RequestDetailPage />} />
+            <Route
+              path="/admin/assign"
+              element={
+                <TaskPlaceholderPage
+                  title="Assign & Review Requests"
+                  task="S3-07"
+                  description="Administrator assignment, reassignment, and rejection forms (S3-07) will plug in here."
+                  backTo="/admin"
+                  backLabel="Back to all requests"
+                />
+              }
+            />
+            <Route
+              path="/admin/workers"
+              element={
+                <TaskPlaceholderPage
+                  title="Worker Accounts"
+                  task="S3-07"
+                  description="Administrator maintenance-worker account creation and deactivation controls (S3-07) will plug in here."
+                  backTo="/admin"
+                  backLabel="Back to all requests"
+                />
+              }
+            />
+          </Route>
+
+          {/* Maintenance worker routes */}
+          <Route
+            element={
+              <ProtectedRoute allowedRoles={['technician']}>
+                <Layout />
+              </ProtectedRoute>
+            }
+          >
+            <Route path="/technician" element={<TechnicianDashboardPage />} />
+            <Route path="/technician/requests/:id" element={<RequestDetailPage />} />
           </Route>
 
           <Route path="*" element={<NotFound />} />

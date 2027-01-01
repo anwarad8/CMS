@@ -24,6 +24,16 @@ export const listMyRequests = (...args) =>
     ? mockRequestsApi.listMyRequests(...args)
     : realRequestsApi.listMyRequests(...args);
 
+export const listAdminRequests = (...args) =>
+  isMockEnabled('adminRequests')
+    ? mockRequestsApi.listAdminRequests(...args)
+    : realRequestsApi.listAdminRequests(...args);
+
+export const listWorkerAssignedRequests = (...args) =>
+  isMockEnabled('workerRequests')
+    ? mockRequestsApi.listWorkerAssignedRequests(...args)
+    : realRequestsApi.listWorkerAssignedRequests(...args);
+
 export const getMyRequest = (...args) =>
   isMockEnabled('details')
     ? mockRequestsApi.getMyRequest(...args)

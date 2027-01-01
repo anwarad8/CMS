@@ -103,6 +103,30 @@ export function createRequestApi(client) {
       return response.data;
     },
 
+    async listAdminRequests({ page = 1, limit = 20 } = {}) {
+      const response = await client.get('/requests', { params: { page, limit } });
+      if (
+        response.data?.success !== true ||
+        !Array.isArray(response.data.requests) ||
+        !response.data.pagination
+      ) {
+        throw new Error('The server returned an invalid requests response.');
+      }
+      return response.data;
+    },
+
+    async listWorkerAssignedRequests({ page = 1, limit = 20 } = {}) {
+      const response = await client.get('/requests/assigned', { params: { page, limit } });
+      if (
+        response.data?.success !== true ||
+        !Array.isArray(response.data.requests) ||
+        !response.data.pagination
+      ) {
+        throw new Error('The server returned an invalid assigned requests response.');
+      }
+      return response.data;
+    },
+
     async getMyRequest(id) {
       const response = await client.get(`/requests/${id}`);
       if (response.data?.success !== true || !response.data.request) {

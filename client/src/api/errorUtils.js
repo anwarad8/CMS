@@ -56,6 +56,10 @@ export function getErrorMessage(err) {
       return data.message.trim();
     }
 
+    if (data?.code === 'ACCOUNT_DEACTIVATED') {
+      return 'Your account has been deactivated. Contact an administrator.';
+    }
+
     if (status >= 500) {
       return 'Server error. Please try again later.';
     }
