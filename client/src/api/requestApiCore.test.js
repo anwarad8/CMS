@@ -108,7 +108,11 @@ test('lists, reads, edits, and cancels own requests through the contract routes'
   const api = createRequestApi({
     async get(path, options) {
       calls.push({ method: 'get', path, options });
-      if (path === '/requests/mine') {
+      if (
+        path === '/requests/mine' ||
+        path === '/requests' ||
+        path === '/requests/assigned'
+      ) {
         return {
           data: {
             success: true,
@@ -130,12 +134,16 @@ test('lists, reads, edits, and cancels own requests through the contract routes'
   });
 
   await api.listMyRequests();
+  await api.listAdminRequests();
+  await api.listWorkerAssignedRequests();
   await api.getMyRequest('request-1');
   await api.editMyRequest('request-1', formValues);
   await api.cancelMyRequest('request-1');
 
   assert.deepEqual(calls.map(({ method, path }) => ({ method, path })), [
     { method: 'get', path: '/requests/mine' },
+    { method: 'get', path: '/requests' },
+    { method: 'get', path: '/requests/assigned' },
     { method: 'get', path: '/requests/request-1' },
     { method: 'patch', path: '/requests/request-1' },
     { method: 'post', path: '/requests/request-1/cancel' },

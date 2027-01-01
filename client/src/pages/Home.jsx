@@ -1,11 +1,24 @@
-import { Link } from 'react-router-dom'
-import PageHeader from '../components/PageHeader.jsx'
+import { Link, Navigate } from 'react-router-dom';
+import PageHeader from '../components/PageHeader.jsx';
+import { LoadingScreen } from '../components/ui/LoadingScreen';
+import { useAuth } from '../context/AuthContext';
+import { getDefaultRouteForRole } from '../utils/roleRoutes';
 
 /*
  * "Home / Log in" entry point from SRS Figure 3.7.
- * Role-based redirection after login (FR3) is added with authentication (T-11).
+ * Authenticated users are redirected directly to their role's landing page.
  */
 export default function Home() {
+  const { user, isAuthenticated, loading } = useAuth();
+
+  if (loading) {
+    return <LoadingScreen />;
+  }
+
+  if (isAuthenticated) {
+    return <Navigate to={getDefaultRouteForRole(user.role)} replace />;
+  }
+
   return (
     <>
       <PageHeader title="Welcome" />
@@ -14,13 +27,13 @@ export default function Home() {
         institutional account to continue.
       </p>
       <div className="mt-6 flex flex-wrap gap-3">
-        <Link to="/log-in" className="btn-primary">
+        <Link to="/login" className="btn-primary">
           Log in
         </Link>
-        <Link to="/new-request" className="btn-secondary">
-          New request
+        <Link to="/register" className="btn-secondary">
+          Register
         </Link>
       </div>
     </>
-  )
+  );
 }

@@ -18,9 +18,13 @@ export default function Layout() {
   const navbarUser = user
     ? {
         fullName: user.name,
-        role: user.role.charAt(0).toUpperCase() + user.role.slice(1),
+        rawRole: user.role,
+        role:
+          user.role === 'technician'
+            ? 'Worker'
+            : user.role.charAt(0).toUpperCase() + user.role.slice(1),
       }
-    : null
+    : null;
 
   function handleLogout() {
     logout()

@@ -110,7 +110,7 @@ function createInitialMockStore() {
       status: 'In Progress',
       requester: requester.id,
       assignedWorker: {
-        id: '675b2c3d4e5f6a7b8c9d0e1f',
+        id: 'mock-technician-1',
         name: 'Kebede Tesfaye',
       },
       rejectionReason: null,
@@ -285,8 +285,35 @@ function toSummaryItem(doc) {
     building: doc.location.building,
     campusArea: doc.location.campusArea,
     status: doc.status,
+    assignedWorker: doc.assignedWorker ? { ...doc.assignedWorker } : null,
     hasPhoto: Boolean(doc.photo?.url),
     createdAt: doc.createdAt,
+  };
+}
+
+function paginateItems(items, { page = 1, limit = 20 } = {}) {
+  const sorted = [...items].sort((a, b) => {
+    const timeDiff = new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+    if (timeDiff !== 0) return timeDiff;
+    return b.id.localeCompare(a.id);
+  });
+
+  const safePage = Math.max(1, Number(page) || 1);
+  const safeLimit = Math.min(20, Math.max(1, Number(limit) || 20));
+  const total = sorted.length;
+  const totalPages = total === 0 ? 0 : Math.ceil(total / safeLimit);
+  const start = (safePage - 1) * safeLimit;
+  const paged = sorted.slice(start, start + safeLimit);
+
+  return {
+    success: true,
+    requests: paged.map(toSummaryItem),
+    pagination: {
+      page: safePage,
+      limit: safeLimit,
+      total,
+      totalPages,
+    },
   };
 }
 
@@ -404,29 +431,53 @@ export function createMockRequestsApi({
         };
       }
 
-      const sorted = [...store.requests].sort((a, b) => {
-        const timeDiff = new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-        if (timeDiff !== 0) return timeDiff;
-        return b.id.localeCompare(a.id);
-      });
+      return paginateItems(store.requests, { page, limit });
+    },
 
-      const safePage = Math.max(1, Number(page) || 1);
-      const safeLimit = Math.min(20, Math.max(1, Number(limit) || 20));
-      const total = sorted.length;
-      const totalPages = total === 0 ? 0 : Math.ceil(total / safeLimit);
-      const start = (safePage - 1) * safeLimit;
-      const paged = sorted.slice(start, start + safeLimit);
+    async listAdminRequests({ page = 1, limit = 20 } = {}) {
+      const scenario = getScenario('adminRequests');
+      await wait(scenario === 'loading' ? slowDelayMs : delayMs);
 
-      return {
-        success: true,
-        requests: paged.map(toSummaryItem),
-        pagination: {
-          page: safePage,
-          limit: safeLimit,
-          total,
-          totalPages,
-        },
-      };
+      if (scenario === 'unauthorized') {
+        throw makeHttpError(403, 'FORBIDDEN', 'You do not have permission for this action');
+      }
+
+      if (scenario === 'server-error') {
+        throw makeHttpError(500, 'INTERNAL_SERVER_ERROR', 'Unable to load campus requests right now.');
+      }
+
+      if (scenario === 'empty') {
+        return paginateItems([], { page: 1, limit });
+      }
+
+      return paginateItems(store.requests, { page, limit });
+    },
+
+    async listWorkerAssignedRequests({ page = 1, limit = 20, workerId = 'mock-technician-1' } = {}) {
+      const scenario = getScenario('workerRequests');
+      await wait(scenario === 'loading' ? slowDelayMs : delayMs);
+
+      if (scenario === 'unauthorized') {
+        throw makeHttpError(403, 'FORBIDDEN', 'You do not have permission for this action');
+      }
+
+      if (scenario === 'server-error') {
+        throw makeHttpError(500, 'INTERNAL_SERVER_ERROR', 'Unable to load assigned jobs right now.');
+      }
+
+      if (scenario === 'empty') {
+        return paginateItems([], { page: 1, limit });
+      }
+
+      // Include requests currently assigned to this worker (`Assigned` or `In Progress`)
+      const activeAssignedStatuses = new Set(['Assigned', 'In Progress']);
+      const assigned = store.requests.filter(
+        (doc) =>
+          doc.assignedWorker?.id === workerId &&
+          activeAssignedStatuses.has(doc.status)
+      );
+
+      return paginateItems(assigned, { page, limit });
     },
 
     async getMyRequest(id) {

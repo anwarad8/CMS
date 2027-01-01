@@ -1,30 +1,23 @@
-import { useState } from 'react'
-import { Link, NavLink } from 'react-router-dom'
-
-/*
- * Navigation items for the Student / Staff role (SRS Figures 3.9 and 3.10).
- * Admin and Worker navigation (Figures 3.11 to 3.13) are not part of Sprint 1.
- */
-const NAV_LINKS = [
-  { to: '/my-requests', label: 'My Requests' },
-  { to: '/new-request', label: 'New Request' },
-]
+import { useState } from 'react';
+import { Link, NavLink } from 'react-router-dom';
+import { getDefaultRouteForRole, getNavLinksForRole } from '../utils/roleRoutes';
 
 const linkClass = ({ isActive }) =>
   [
     'rounded px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-white/15',
     isActive ? 'bg-white/20 underline underline-offset-4' : '',
-  ].join(' ')
+  ].join(' ');
 
-/*
- * `user` is a placeholder for the logged-in user, for example
- * { fullName: 'Abebe K.', role: 'Student' }. Authentication does not exist
- * yet (T-11), so Layout passes nothing and the Log in link is shown.
- * `onLogout` is likewise wired by T-11.
+/**
+ * Role-aware application navbar.
+ * Renders only links permitted for `user.rawRole` (or guest links when logged out).
  */
 export default function Navbar({ user = null, onLogout }) {
-  const [menuOpen, setMenuOpen] = useState(false)
-  const closeMenu = () => setMenuOpen(false)
+  const [menuOpen, setMenuOpen] = useState(false);
+  const closeMenu = () => setMenuOpen(false);
+
+  const navLinks = getNavLinksForRole(user?.rawRole);
+  const homePath = user?.rawRole ? getDefaultRouteForRole(user.rawRole) : '/';
 
   return (
     <header className="relative bg-brand text-white">
@@ -32,7 +25,7 @@ export default function Navbar({ user = null, onLogout }) {
         aria-label="Main navigation"
         className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3 sm:px-6"
       >
-        <Link to="/" onClick={closeMenu} className="text-lg font-bold sm:text-xl">
+        <Link to={homePath} onClick={closeMenu} className="text-lg font-bold sm:text-xl">
           Campus Maintenance System
         </Link>
 
@@ -70,35 +63,46 @@ export default function Navbar({ user = null, onLogout }) {
             'lg:static lg:flex lg:flex-row lg:items-center lg:gap-2 lg:bg-transparent lg:p-0 lg:shadow-none',
           ].join(' ')}
         >
-          {NAV_LINKS.map((item) => (
-            <NavLink key={item.to} to={item.to} onClick={closeMenu} className={linkClass}>
+          {navLinks.map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.to === '/admin' || item.to === '/technician'}
+              onClick={closeMenu}
+              className={linkClass}
+            >
               {item.label}
             </NavLink>
           ))}
 
           {user ? (
             <div className="flex flex-col gap-1 lg:ml-4 lg:flex-row lg:items-center lg:gap-3">
+              <span className="px-3 py-1 text-sm text-white/90 lg:px-0">
+                {user.fullName} ({user.role})
+              </span>
               <button
                 type="button"
                 className="rounded px-3 py-2 text-left text-sm font-medium hover:bg-white/15"
                 onClick={() => {
-                  closeMenu()
-                  onLogout?.()
+                  closeMenu();
+                  onLogout?.();
                 }}
               >
                 Log out
               </button>
-              <span className="px-3 text-sm lg:px-0">
-                {user.fullName} ({user.role})
-              </span>
             </div>
           ) : (
-            <NavLink to="/log-in" onClick={closeMenu} className={linkClass}>
-              Log in
-            </NavLink>
+            <div className="flex flex-col gap-1 lg:flex-row lg:items-center lg:gap-2">
+              <NavLink to="/login" onClick={closeMenu} className={linkClass}>
+                Log in
+              </NavLink>
+              <NavLink to="/register" onClick={closeMenu} className={linkClass}>
+                Register
+              </NavLink>
+            </div>
           )}
         </div>
       </nav>
     </header>
-  )
+  );
 }
