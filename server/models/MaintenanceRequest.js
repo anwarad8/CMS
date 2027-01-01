@@ -185,6 +185,34 @@ const maintenanceRequestSchema = new mongoose.Schema(
                     default: Date.now
                 }
             }
+        ],
+
+        assignmentHistory: [
+            {
+                previousWorker: {
+                type: mongoose.Schema.Types.ObjectId,
+                ref: 'User',
+                default: null
+                },
+                worker: {
+                type: mongoose.Schema.Types.ObjectId,
+                ref: 'User',
+                required: true
+                },
+                assignedBy: {
+                type: mongoose.Schema.Types.ObjectId,
+                ref: 'User',
+                required: true
+                },
+                assignedAt: {
+                type: Date,
+                default: Date.now
+                },
+                isCurrent: {
+                type: Boolean,
+                default: true
+                }
+            }
         ]
     },
     {
