@@ -130,5 +130,18 @@ export function createRequestApi(client) {
       }
       return response.data.request;
     },
+
+    async fetchRequestPhoto(id, photoUrl) {
+      const targetUrl = photoUrl || `/requests/${id}/photo`;
+      const normalizedPath = targetUrl.startsWith('/api/')
+        ? targetUrl.slice(4)
+        : targetUrl;
+
+      const response = await client.get(normalizedPath, { responseType: 'blob' });
+      if (!(response.data instanceof Blob) || response.data.size === 0) {
+        throw new Error('The attached photo could not be loaded.');
+      }
+      return response.data;
+    },
   };
 }

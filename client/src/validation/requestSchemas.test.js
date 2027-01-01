@@ -41,3 +41,31 @@ test('requires floor and room for an approved dormitory building', () => {
     ['floor', 'room']
   );
 });
+
+test('accepts a valid JPEG or PNG photo up to 5 MB and rejects invalid files', () => {
+  const validJpg = { name: 'pipe.jpg', type: 'image/jpeg', size: 1024 };
+  const validPng = { name: 'light.png', type: 'image/png', size: 5 * 1024 * 1024 };
+  const emptyFile = { name: 'empty.jpg', type: 'image/jpeg', size: 0 };
+  const oversizeFile = { name: 'huge.png', type: 'image/png', size: 5 * 1024 * 1024 + 1 };
+  const wrongMime = { name: 'anim.gif', type: 'image/gif', size: 2048 };
+  const spoofedExt = { name: 'script.svg', type: 'image/jpeg', size: 2048 };
+
+  assert.equal(requestFormSchema.safeParse({ ...requestValues, photo: [validJpg] }).success, true);
+  assert.equal(requestFormSchema.safeParse({ ...requestValues, photo: [validPng] }).success, true);
+
+  const emptyRes = requestFormSchema.safeParse({ ...requestValues, photo: [emptyFile] });
+  assert.equal(emptyRes.success, false);
+  assert.match(emptyRes.error.issues[0].message, /empty/i);
+
+  const bigRes = requestFormSchema.safeParse({ ...requestValues, photo: [oversizeFile] });
+  assert.equal(bigRes.success, false);
+  assert.match(bigRes.error.issues[0].message, /5 MB/i);
+
+  const wrongRes = requestFormSchema.safeParse({ ...requestValues, photo: [wrongMime] });
+  assert.equal(wrongRes.success, false);
+  assert.match(wrongRes.error.issues[0].message, /JPEG or PNG/i);
+
+  const spoofRes = requestFormSchema.safeParse({ ...requestValues, photo: [spoofedExt] });
+  assert.equal(spoofRes.success, false);
+  assert.match(spoofRes.error.issues[0].message, /JPEG or PNG/i);
+});

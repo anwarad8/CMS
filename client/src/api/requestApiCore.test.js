@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  buildCreateRequestFormData,
   buildCreateRequestPayload,
   buildEditRequestPayload,
   buildEditRequestFormData,
@@ -138,5 +139,44 @@ test('lists, reads, edits, and cancels own requests through the contract routes'
     { method: 'get', path: '/requests/request-1' },
     { method: 'patch', path: '/requests/request-1' },
     { method: 'post', path: '/requests/request-1/cancel' },
+  ]);
+});
+
+test('builds FormData with bracket-notation location keys and photo on create', async () => {
+  const file = new Blob(['jpeg-bytes'], { type: 'image/jpeg' });
+  const values = { ...formValues, photo: [file] };
+  const formData = buildCreateRequestFormData(values);
+
+  assert.equal(formData.get('title'), 'Broken light');
+  assert.equal(formData.get('location[campusArea]'), '4 Kilo (CNCS)');
+  assert.equal(formData.get('location[building]'), 'New Building (Graduate & CS)');
+  assert.equal(formData.get('photo').type, 'image/jpeg');
+
+  let sentBody = null;
+  const api = createRequestApi({
+    async post(_path, payload) {
+      sentBody = payload;
+      return { data: { success: true, request: { id: 'req-1', requestId: 'REQ-2026-00002' } } };
+    },
+  });
+
+  await api.createRequest(values);
+  assert.equal(sentBody instanceof FormData, true);
+});
+
+test('fetches protected photo blob normalizing /api prefix', async () => {
+  const calls = [];
+  const sampleBlob = new Blob(['img'], { type: 'image/png' });
+  const api = createRequestApi({
+    async get(path, options) {
+      calls.push({ path, options });
+      return { data: sampleBlob };
+    },
+  });
+
+  const blob = await api.fetchRequestPhoto('676f1a2b3c4d5e6f7a8b9c0d', '/api/requests/676f1a2b3c4d5e6f7a8b9c0d/photo');
+  assert.equal(blob, sampleBlob);
+  assert.deepEqual(calls, [
+    { path: '/requests/676f1a2b3c4d5e6f7a8b9c0d/photo', options: { responseType: 'blob' } },
   ]);
 });

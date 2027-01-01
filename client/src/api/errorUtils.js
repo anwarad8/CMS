@@ -8,10 +8,24 @@ const STATUS_FALLBACK_MESSAGES = {
   400: 'Please check your input and try again.',
   401: 'Invalid credentials or your session has expired.',
   403: 'You do not have permission to perform this action.',
-  404: 'The requested service could not be found.',
-  409: 'This record already exists.',
+  404: 'The requested item could not be found.',
+  409: 'This action conflicts with the current state.',
+  413: 'Photo must be 5 MB or smaller.',
+  415: 'Photo must be a JPEG or PNG image.',
   422: 'Some fields could not be validated.',
+  502: 'Could not store the photo right now. Your request was not saved. Please try again.',
+  503: 'Service is temporarily unavailable. Please try again later.',
 };
+
+/**
+ * Extract the HTTP status code from an Axios-shaped error, or null.
+ * @param {unknown} err
+ * @returns {number | null}
+ */
+export function getErrorStatus(err) {
+  const status = err?.response?.status;
+  return typeof status === 'number' ? status : null;
+}
 
 /**
  * Extract a user-friendly error message from any thrown error.

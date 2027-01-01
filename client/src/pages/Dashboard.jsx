@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { Button } from '../components/ui/Button';
 import { useAuth } from '../context/AuthContext';
@@ -114,6 +114,17 @@ export function Dashboard() {
               </dd>
             </div>
           </dl>
+
+          {(user?.role === 'student' || user?.role === 'staff') && (
+            <div className="mt-6 flex flex-wrap gap-3 border-t border-slate-100 pt-6">
+              <Link to="/new-request" className="btn-primary">
+                + New maintenance request
+              </Link>
+              <Link to="/my-requests" className="btn-secondary">
+                My requests
+              </Link>
+            </div>
+          )}
         </section>
 
       </main>
